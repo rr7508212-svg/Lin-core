@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -87,16 +88,15 @@ import com.example.core.design.DesignDocument
 import com.example.core.design.DesignLayer
 import com.example.core.design.DesignLayerType
 import com.example.core.design.FigmaDesignEngine
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.InterFontFamily
 import kotlin.math.roundToInt
 
 private enum class CanvasDrawer { NONE, ADD, LAYERS, INSPECT }
 
 private val SWATCH_COLORS = listOf(
-    "#0E141D", "#10161F", "#16202C", "#132A1C",
-    "#39D353", "#38BDF8", "#A78BFA", "#F59E0B",
-    "#2DD4BF", "#F43F5E", "#E6EDF3", "#00000000",
+    "#111318", "#1D2024", "#282A2F", "#0842A0",
+    "#A8C7FA", "#7FCFFF", "#6DD58C", "#FDD663",
+    "#D7BDE4", "#F2B8B5", "#E2E2E9", "#00000000",
 )
 
 @Composable
@@ -116,31 +116,29 @@ fun FigmaCanvasEditor(
     var selectedLayerId by remember { mutableStateOf<String?>(document.layers.lastOrNull()?.id) }
     var activeDrawer by remember { mutableStateOf(CanvasDrawer.NONE) }
     var zoom by remember { mutableFloatStateOf(1.0f) }
-
-    // Local smooth drag buffer — keeps whole desktop from recomposing at 120Hz during drags!
     var draftLayers by remember(document.layers) { mutableStateOf(document.layers) }
 
     val selectedLayer = remember(draftLayers, selectedLayerId) {
         draftLayers.firstOrNull { it.id == selectedLayerId }
     }
-
     val currentDoc by rememberUpdatedState(document)
+    val scheme = MaterialTheme.colorScheme
 
-    Column(modifier = modifier.fillMaxSize().background(Color(0xFF0A0D12))) {
-        // Top Figma-Style Action Bar
+    Column(modifier = modifier.fillMaxSize().background(scheme.surfaceContainerLowest)) {
+        // Material 3 Top Action Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .background(scheme.surfaceContainerLow)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.testTag("figma_undo")) {
-                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", modifier = Modifier.size(19.dp))
             }
             IconButton(onClick = onRedo, enabled = canRedo, modifier = Modifier.testTag("figma_redo")) {
-                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", modifier = Modifier.size(19.dp))
             }
             IconButton(
                 onClick = { onUpdateDocument(document.copy(snapToGrid = !document.snapToGrid), true) },
@@ -149,75 +147,71 @@ fun FigmaCanvasEditor(
                 Icon(
                     Icons.Outlined.Grid4x4,
                     contentDescription = "Snap to grid",
-                    tint = if (document.snapToGrid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    tint = if (document.snapToGrid) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
-            // Zoom controls
-            Text(
-                text = "${(zoom * 100).roundToInt()}%",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Surface(
+                color = scheme.surfaceContainerHigh,
+                shape = CircleShape,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .padding(end = 6.dp)
                     .clickable {
                         zoom = when {
                             zoom < 0.99f -> 1.0f
                             zoom < 1.3f -> 1.4f
                             else -> 0.8f
                         }
-                    }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-            )
-            // Live on Desktop toggle pill
-            Box(
+                    },
+            ) {
+                Text(
+                    text = "${(zoom * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+            Surface(
+                color = if (document.showLiveOnDesktop) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                contentColor = if (document.showLiveOnDesktop) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                shape = CircleShape,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (document.showLiveOnDesktop) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                    .border(
-                        1.dp,
-                        if (document.showLiveOnDesktop) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(8.dp),
-                    )
                     .clickable {
                         onUpdateDocument(document.copy(showLiveOnDesktop = !document.showLiveOnDesktop), true)
                     }
-                    .padding(horizontal = 9.dp, vertical = 6.dp)
                     .testTag("figma_live_toggle"),
             ) {
                 Text(
-                    text = if (document.showLiveOnDesktop) "LIVE ON" else "SHOW LIVE",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (document.showLiveOnDesktop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = if (document.showLiveOnDesktop) "Live On" else "Show Live",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Central Dot-Grid Artboard Workspace (cached drawing, crisp vector sizing)
+        // Central Dot-Grid Artboard Workspace
+        val dotCol = scheme.outlineVariant.copy(alpha = 0.45f)
+        val boardTopCol = scheme.surfaceContainerLow
+        val boardMidCol = scheme.surfaceContainer
+        val boardBotCol = scheme.surfaceContainerLowest
+        val selectionCol = scheme.primary
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color(0xFF0C1016))
+                .background(scheme.surfaceContainerLowest)
                 .drawWithCache {
                     val spacing = 20.dp.toPx()
-                    val dotColor = Color(0xFF1F2B3B)
                     val radius = 1.2.dp.toPx()
                     onDrawBehind {
                         var x = 0f
                         while (x < size.width) {
                             var y = 0f
                             while (y < size.height) {
-                                drawCircle(dotColor, radius = radius, center = Offset(x, y))
+                                drawCircle(dotCol, radius = radius, center = Offset(x, y))
                                 y += spacing
                             }
                             x += spacing
@@ -227,26 +221,17 @@ fun FigmaCanvasEditor(
                 .clickable { selectedLayerId = null },
             contentAlignment = Alignment.Center,
         ) {
-            // Crisp Vector Phone Artboard Frame (real size changes instead of blurry raster scale!)
             val boardHeightFraction = (0.90f * zoom).coerceIn(0.65f, 0.98f)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxHeight(boardHeightFraction)
                     .aspectRatio(9f / 17.5f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF0B1220),
-                                Color(0xFF0E1B24),
-                                Color(0xFF090D14),
-                            ),
-                        ),
-                    )
-                    .border(1.5.dp, Color(0xFF2D3E52), RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.verticalGradient(listOf(boardTopCol, boardMidCol, boardBotCol)))
+                    .border(1.5.dp, scheme.outlineVariant, RoundedCornerShape(24.dp))
                     .drawWithCache {
                         val showGrid = document.snapToGrid
-                        val lineCol = Color.White.copy(alpha = 0.055f)
+                        val lineCol = scheme.onSurface.copy(alpha = 0.06f)
                         onDrawWithContent {
                             drawContent()
                             if (showGrid) {
@@ -270,7 +255,6 @@ fun FigmaCanvasEditor(
                 val boardW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val boardH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-                // Render layers bottom-to-top using local draftLayers for 120fps buttery dragging
                 draftLayers.filter { it.visible }.forEach { layer ->
                     val isSelected = layer.id == selectedLayerId
                     val lx = (layer.x * boardW).roundToInt()
@@ -320,12 +304,11 @@ fun FigmaCanvasEditor(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        // Selection outline + corner handle (Figma style)
                         if (isSelected) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .border(1.5.dp, Color(0xFF38BDF8), RoundedCornerShape(2.dp)),
+                                    .border(1.5.dp, selectionCol, RoundedCornerShape(4.dp)),
                             )
                             if (!layer.locked) {
                                 Box(
@@ -334,8 +317,8 @@ fun FigmaCanvasEditor(
                                         .offset(x = 5.dp, y = 5.dp)
                                         .size(16.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF38BDF8))
-                                        .border(2.dp, Color.White, CircleShape)
+                                        .background(selectionCol)
+                                        .border(2.dp, scheme.surface, CircleShape)
                                         .pointerInput(layer.id, boardW, boardH) {
                                             detectDragGestures(
                                                 onDrag = { change, dragAmount ->
@@ -368,35 +351,32 @@ fun FigmaCanvasEditor(
                 }
             }
 
-            // Floating live coordinates badge for selected layer
             selectedLayer?.let { l ->
                 Surface(
-                    color = Color(0xFF10161F).copy(alpha = 0.92f),
-                    shape = RoundedCornerShape(8.dp),
+                    color = scheme.secondaryContainer.copy(alpha = 0.94f),
+                    contentColor = scheme.onSecondaryContainer,
+                    shape = CircleShape,
+                    shadowElevation = 4.dp,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 6.dp)
-                        .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
+                        .padding(top = 8.dp),
                 ) {
                     Text(
                         text = "${l.name}  ·  X ${(l.x * 100).roundToInt()}%  Y ${(l.y * 100).roundToInt()}%  ·  ${(l.width * 100).roundToInt()}×${(l.height * 100).roundToInt()}%",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 9.5.sp,
-                        color = Color(0xFF38BDF8),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
             }
         }
 
-        // Expandable Drawer Panel (+ Add / Layers / Inspector)
+        // Expandable Material 3 Drawer Panel
         AnimatedVisibility(visible = activeDrawer != CanvasDrawer.NONE) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            Surface(
+                color = scheme.surfaceContainer,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().height(228.dp),
             ) {
                 when (activeDrawer) {
                     CanvasDrawer.ADD -> AddLayerDrawer(
@@ -460,49 +440,48 @@ fun FigmaCanvasEditor(
             }
         }
 
-        // Bottom Figma Tool Dock
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ToolDockButton(
-                label = "Move",
-                icon = Icons.Outlined.OpenWith,
-                selected = activeDrawer == CanvasDrawer.NONE,
-                onClick = { activeDrawer = CanvasDrawer.NONE },
-                testTag = "figma_tool_move",
-            )
-            ToolDockButton(
-                label = "+ Add",
-                icon = Icons.Outlined.Add,
-                selected = activeDrawer == CanvasDrawer.ADD,
-                onClick = { activeDrawer = if (activeDrawer == CanvasDrawer.ADD) CanvasDrawer.NONE else CanvasDrawer.ADD },
-                testTag = "figma_tool_add",
-            )
-            ToolDockButton(
-                label = "Layers (${document.layers.size})",
-                icon = Icons.Outlined.Layers,
-                selected = activeDrawer == CanvasDrawer.LAYERS,
-                onClick = { activeDrawer = if (activeDrawer == CanvasDrawer.LAYERS) CanvasDrawer.NONE else CanvasDrawer.LAYERS },
-                testTag = "figma_tool_layers",
-            )
-            ToolDockButton(
-                label = "Inspect",
-                icon = Icons.Outlined.Tune,
-                selected = activeDrawer == CanvasDrawer.INSPECT,
-                onClick = { activeDrawer = if (activeDrawer == CanvasDrawer.INSPECT) CanvasDrawer.NONE else CanvasDrawer.INSPECT },
-                testTag = "figma_tool_inspect",
-            )
+        // Material 3 Bottom Tool Bar
+        Surface(color = scheme.surfaceContainerLow, tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolDockButton(
+                    label = "Move",
+                    icon = Icons.Outlined.OpenWith,
+                    selected = activeDrawer == CanvasDrawer.NONE,
+                    onClick = { activeDrawer = CanvasDrawer.NONE },
+                    testTag = "figma_tool_move",
+                )
+                ToolDockButton(
+                    label = "Add",
+                    icon = Icons.Outlined.Add,
+                    selected = activeDrawer == CanvasDrawer.ADD,
+                    onClick = { activeDrawer = if (activeDrawer == CanvasDrawer.ADD) CanvasDrawer.NONE else CanvasDrawer.ADD },
+                    testTag = "figma_tool_add",
+                )
+                ToolDockButton(
+                    label = "Layers (${document.layers.size})",
+                    icon = Icons.Outlined.Layers,
+                    selected = activeDrawer == CanvasDrawer.LAYERS,
+                    onClick = { activeDrawer = if (activeDrawer == CanvasDrawer.LAYERS) CanvasDrawer.NONE else CanvasDrawer.LAYERS },
+                    testTag = "figma_tool_layers",
+                )
+                ToolDockButton(
+                    label = "Inspect",
+                    icon = Icons.Outlined.Tune,
+                    selected = activeDrawer == CanvasDrawer.INSPECT,
+                    onClick = { activeDrawer = if (activeDrawer == CanvasDrawer.INSPECT) CanvasDrawer.NONE else CanvasDrawer.INSPECT },
+                    testTag = "figma_tool_inspect",
+                )
+            }
         }
     }
 }
 
-/** Shared live visual renderer — used inside BOTH the Figma artboard AND the real LinCore desktop! */
 @Composable
 fun DesignLayerVisual(
     layer: DesignLayer,
@@ -530,23 +509,23 @@ fun DesignLayerVisual(
 
     when (layer.type) {
         DesignLayerType.FRAME, DesignLayerType.DIVIDER -> Box(modifier = baseMod)
-        DesignLayerType.TEXT -> Box(modifier = baseMod.padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+        DesignLayerType.TEXT -> Box(modifier = baseMod.padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
             Text(
                 text = layer.text,
-                fontFamily = SpaceGroteskFontFamily,
+                fontFamily = InterFontFamily,
                 fontSize = (layer.fontSizeSp * scaleFactor).sp,
-                fontWeight = if (layer.isBold) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (layer.isBold) FontWeight.SemiBold else FontWeight.Normal,
                 color = layer.textColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        DesignLayerType.BUTTON -> Box(modifier = baseMod.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        DesignLayerType.BUTTON -> Box(modifier = baseMod.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             Text(
                 text = layer.text,
-                fontFamily = SpaceGroteskFontFamily,
+                fontFamily = InterFontFamily,
                 fontSize = (layer.fontSizeSp * scaleFactor).sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = layer.textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -566,7 +545,7 @@ fun DesignLayerVisual(
             if (layer.text.isNotBlank()) {
                 Text(
                     text = layer.text,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = InterFontFamily,
                     fontSize = (layer.fontSizeSp * scaleFactor * 0.9f).sp,
                     color = layer.textColor,
                     maxLines = 1,
@@ -575,16 +554,16 @@ fun DesignLayerVisual(
                 )
             }
         }
-        DesignLayerType.STATUS_PILL -> Box(modifier = baseMod.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        DesignLayerType.STATUS_PILL -> Box(modifier = baseMod.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             val resolved = layer.text
                 .replace("RAM", "${ramPercent}%", ignoreCase = true)
                 .replace("PWR", powerBadge, ignoreCase = true)
                 .replace("TIME", clockText.ifBlank { "--:--" }, ignoreCase = true)
             Text(
                 text = resolved,
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = InterFontFamily,
                 fontSize = (layer.fontSizeSp * scaleFactor).sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = layer.textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -596,24 +575,25 @@ fun DesignLayerVisual(
 @Composable
 private fun ToolDockButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
     testTag: String,
 ) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+            .clip(CircleShape)
+            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
-        Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp, color = tint, maxLines = 1)
+        Text(label, fontFamily = InterFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 1)
     }
 }
 
@@ -624,30 +604,31 @@ private fun AddLayerDrawer(
     onResetStarter: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Add Layer to Artboard", style = MaterialTheme.typography.titleSmall)
             TextButton(onClick = onResetStarter) {
-                Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(15.dp))
+                Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Reset Starter", fontSize = 11.sp)
+                Text("Reset Starter")
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DesignLayerType.entries.forEach { type ->
                 FilterChip(
                     selected = false,
                     onClick = { onAdd(type) },
+                    shape = CircleShape,
                     leadingIcon = { Icon(Icons.Outlined.Add, null, modifier = Modifier.size(15.dp)) },
-                    label = { Text(type.label, fontSize = 11.sp) },
+                    label = { Text(type.label, fontSize = 11.5.sp) },
                     modifier = Modifier.testTag("figma_add_${type.id}"),
                 )
             }
         }
         Text(
-            text = "Tip: Drag any layer to move it on the phone artboard, drag the blue corner dot to resize, then tap SHOW LIVE to run your design on your real desktop.",
+            text = "Drag any layer on the phone artboard, drag the corner dot to resize, then tap Show Live to run it on your desktop.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -665,52 +646,53 @@ private fun LayersPanelDrawer(
     onDuplicate: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("Layers (top-most first)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Text("Layers", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
         layers.asReversed().forEach { layer ->
             val selected = layer.id == selectedLayerId
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) Color(0xFF38BDF8).copy(alpha = 0.14f) else MaterialTheme.colorScheme.background)
-                    .border(1.dp, if (selected) Color(0xFF38BDF8) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                    .clickable { onSelect(layer.id) }
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().clickable { onSelect(layer.id) },
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(layer.name, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(layer.type.label, fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { onMoveZ(layer.id, true) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Bring forward", modifier = Modifier.size(15.dp))
-                }
-                IconButton(onClick = { onMoveZ(layer.id, false) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Send backward", modifier = Modifier.size(15.dp))
-                }
-                IconButton(onClick = { onToggleVisible(layer.id) }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        if (layer.visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = "Toggle visibility",
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-                IconButton(onClick = { onToggleLock(layer.id) }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        if (layer.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                        contentDescription = "Toggle lock",
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-                IconButton(onClick = { onDuplicate(layer.id) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", modifier = Modifier.size(15.dp))
-                }
-                IconButton(onClick = { onDelete(layer.id) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(layer.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(layer.type.label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { onMoveZ(layer.id, true) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Bring forward", modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = { onMoveZ(layer.id, false) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Send backward", modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = { onToggleVisible(layer.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            if (layer.visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            contentDescription = "Toggle visibility",
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(onClick = { onToggleLock(layer.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            if (layer.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                            contentDescription = "Toggle lock",
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(onClick = { onDuplicate(layer.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = { onDelete(layer.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = scheme.error, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -737,8 +719,9 @@ private fun LayerInspectorDrawer(
         return
     }
 
+    val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -747,44 +730,41 @@ private fun LayerInspectorDrawer(
                 Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate layer", modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete layer", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete layer", tint = scheme.error, modifier = Modifier.size(16.dp))
             }
         }
 
-        // Editable Text Label (when applicable)
         if (layer.type != DesignLayerType.FRAME && layer.type != DesignLayerType.DIVIDER) {
             CompactField("Text (supports RAM, PWR, TIME)", layer.text) { onChange(layer.copy(text = it)) }
         }
 
-        // Fill Color Swatches
-        Text("Fill Color", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Fill Color", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SWATCH_COLORS.forEach { hex ->
                 val col = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Transparent)
                 val sel = layer.fillHex.equals(hex, ignoreCase = true)
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(col)
-                        .border(if (sel) 2.dp else 1.dp, if (sel) Color.White else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .border(if (sel) 2.5.dp else 1.dp, if (sel) scheme.primary else scheme.outlineVariant, CircleShape)
                         .clickable { onChange(layer.copy(fillHex = hex)) },
                 )
             }
         }
 
-        // Stroke Color Swatches
-        Text("Stroke / Accent Color", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Stroke / Accent Color", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SWATCH_COLORS.forEach { hex ->
                 val col = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Transparent)
                 val sel = layer.strokeHex.equals(hex, ignoreCase = true)
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(col)
-                        .border(if (sel) 2.dp else 1.dp, if (sel) Color.White else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .border(if (sel) 2.5.dp else 1.dp, if (sel) scheme.primary else scheme.outlineVariant, CircleShape)
                         .clickable { onChange(layer.copy(strokeHex = hex, strokeWidthDp = if (hex == "#00000000") 0f else layer.strokeWidthDp.coerceAtLeast(1f))) },
                 )
             }
@@ -801,19 +781,19 @@ private fun LayerInspectorDrawer(
                 onChange(layer.copy(fontSizeSp = it))
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Bold Text", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                Text("Bold Text", style = MaterialTheme.typography.labelMedium)
                 Switch(checked = layer.isBold, onCheckedChange = { onChange(layer.copy(isBold = it)) })
             }
         }
 
-        // Real Desktop Click Action Binding
-        Text("Tap Action on Live Desktop", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+        Text("Tap Action on Live Desktop", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             DesignActionType.entries.forEach { act ->
                 FilterChip(
                     selected = layer.action == act,
                     onClick = { onChange(layer.copy(action = act)) },
-                    label = { Text(act.label, fontSize = 10.sp) },
+                    shape = CircleShape,
+                    label = { Text(act.label, fontSize = 10.5.sp) },
                 )
             }
         }
@@ -825,24 +805,20 @@ private fun LayerInspectorDrawer(
 
 @Composable
 private fun CompactField(label: String, value: String, onValueChange: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.background)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        Surface(color = scheme.surfaceContainerHighest, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = InterFontFamily, fontSize = 12.5.sp, color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -851,8 +827,8 @@ private fun CompactField(label: String, value: String, onValueChange: (String) -
 private fun MiniSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-            Text(valueText, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(valueText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
         Slider(value = value, onValueChange = onChange, valueRange = range)
     }

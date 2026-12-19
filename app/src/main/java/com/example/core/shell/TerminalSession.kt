@@ -316,6 +316,18 @@ class TerminalSession(
 
         scope.launch(Dispatchers.IO) {
             _state.update { it.copy(isBusy = true) }
+            if (mode == ShellMode.HOST_SHELL) {
+                val firstCmd = command.trimStart()
+                val needsDistro = Regex("""^(sudo|apt|apt-get|dpkg|apk|dnf|yum|pacman)(\s|$)""").containsMatchIn(firstCmd)
+                if (needsDistro) {
+                    val hint = if (!suPath.isNullOrBlank()) {
+                        "[tip] Android host shell (/system/bin/sh) doesn't include sudo or apt. Open 'Distros & Root', install Ubuntu/Alpine, then launch its chroot terminal to install packages."
+                    } else {
+                        "[tip] Android host shell (/system/bin/sh) doesn't include sudo or apt. Install a Linux rootfs in 'Distros & Root' (requires root chroot or a PRoot binary in Settings). Note: x86_64-only apps like DaVinci Resolve won't run natively on ARM64 phones."
+                    }
+                    addLine(hint, LineKind.SYSTEM)
+                }
+            }
             val ok = writeRaw(command)
             if (ok && mode == ShellMode.HOST_SHELL) {
                 writeRaw("echo \"${STATE_MARKER}\$?:\$(pwd):\$\$\"")

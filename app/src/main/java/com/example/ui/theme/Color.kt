@@ -2,58 +2,87 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Kernel Dark Palette (Primary Signature Identity)
-val ObsidianVoid = Color(0xFF0A0E14)
-val CarbonSurface = Color(0xFF10161F)
-val SlateContainer = Color(0xFF161F2B)
-val SlateContainerHigh = Color(0xFF1D2838)
-val SlateOutline = Color(0xFF2B3A4E)
-val SlateOutlineVariant = Color(0xFF1F2B3B)
+// Google Material 3 Dark Baseline (Pixel / ChromeOS tonal blue-charcoal)
+val ObsidianVoid = Color(0xFF111318)
+val CarbonSurface = Color(0xFF191C20)
+val SlateContainer = Color(0xFF1D2024)
+val SlateContainerHigh = Color(0xFF282A2F)
+val SlateOutline = Color(0xFF8E9099)
+val SlateOutlineVariant = Color(0xFF44474F)
 
-val PhosphorGreen = Color(0xFF39D353)
-val PhosphorGreenContainer = Color(0xFF10331D)
-val PhosphorOnContainer = Color(0xFF8EF5A1)
+val GoogleBlueDark = Color(0xFFA8C7FA)
+val GoogleBlueContainerDark = Color(0xFF0842A0)
+val GoogleBlueOnContainerDark = Color(0xFFD3E3FD)
 
-val KernelCyan = Color(0xFF38BDF8)
-val KernelCyanContainer = Color(0xFF0C2B3D)
-val KernelCyanOnContainer = Color(0xFF9EE4FF)
+val GoogleSkyDark = Color(0xFF7FCFFF)
+val GoogleSkyContainerDark = Color(0xFF004C69)
+val GoogleSkyOnContainerDark = Color(0xFFC2E7FF)
 
-val SignalAmber = Color(0xFFF59E0B)
-val SignalAmberContainer = Color(0xFF3A2506)
-val SignalAmberOnContainer = Color(0xFFFCD34D)
+val GoogleGreenDark = Color(0xFF6DD58C)
+val GoogleGreenContainerDark = Color(0xFF0F5223)
+val GoogleGreenOnContainerDark = Color(0xFFC4EED0)
 
-val AlertRose = Color(0xFFF43F5E)
-val AlertRoseContainer = Color(0xFF3D0E19)
-val AlertRoseOnContainer = Color(0xFFFDA4AF)
+val GoogleAmberDark = Color(0xFFFDD663)
+val GoogleAmberContainerDark = Color(0xFF563D00)
+val GoogleAmberOnContainerDark = Color(0xFFFFEFC3)
 
-val TextPrimaryDark = Color(0xFFE6EDF3)
-val TextSecondaryDark = Color(0xFF94A3B8)
-val TextMutedDark = Color(0xFF64748B)
+val GoogleRedDark = Color(0xFFF2B8B5)
+val GoogleRedContainerDark = Color(0xFF8C1D18)
+val GoogleRedOnContainerDark = Color(0xFFF9DEDC)
 
-// Clean Engineering Light Palette
-val PaperBackground = Color(0xFFF4F6F9)
+// Legacy semantic aliases tuned to Material 3 palette
+val PhosphorGreen = GoogleGreenDark
+val PhosphorGreenContainer = GoogleGreenContainerDark
+val PhosphorOnContainer = GoogleGreenOnContainerDark
+
+val KernelCyan = GoogleBlueDark
+val KernelCyanContainer = GoogleBlueContainerDark
+val KernelCyanOnContainer = GoogleBlueOnContainerDark
+
+val SignalAmber = GoogleAmberDark
+val SignalAmberContainer = GoogleAmberContainerDark
+val SignalAmberOnContainer = GoogleAmberOnContainerDark
+
+val AlertRose = GoogleRedDark
+val AlertRoseContainer = GoogleRedContainerDark
+val AlertRoseOnContainer = GoogleRedOnContainerDark
+
+val TextPrimaryDark = Color(0xFFE2E2E9)
+val TextSecondaryDark = Color(0xFFC4C6D0)
+val TextMutedDark = Color(0xFF8E9099)
+
+// Google Material 3 Light Baseline
+val PaperBackground = Color(0xFFFAF9FD)
 val PaperSurface = Color(0xFFFFFFFF)
-val PaperContainer = Color(0xFFE9EEF4)
-val PaperContainerHigh = Color(0xFFDDE5EE)
-val PaperOutline = Color(0xFFB8C4D4)
-val PaperOutlineVariant = Color(0xFFD6DFE9)
+val PaperContainer = Color(0xFFEDEEF4)
+val PaperContainerHigh = Color(0xFFE7E8EE)
+val PaperOutline = Color(0xFF74777F)
+val PaperOutlineVariant = Color(0xFFC4C6D0)
 
-val EmeraldInk = Color(0xFF0E8A44)
-val EmeraldInkContainer = Color(0xFFD1FAE5)
-val EmeraldInkOnContainer = Color(0xFF064E3B)
+val GoogleBlueLight = Color(0xFF0B57D0)
+val GoogleBlueContainerLight = Color(0xFFD3E3FD)
+val GoogleBlueOnContainerLight = Color(0xFF041E49)
 
-val SteelCyan = Color(0xFF0284C7)
-val SteelCyanContainer = Color(0xFFE0F2FE)
-val SteelCyanOnContainer = Color(0xFF0C4A6E)
+val GoogleSkyLight = Color(0xFF00639B)
+val GoogleSkyContainerLight = Color(0xFFC2E7FF)
+val GoogleSkyOnContainerLight = Color(0xFF001D35)
 
-val WarmAmber = Color(0xFFB45309)
-val WarmAmberContainer = Color(0xFFFEF3C7)
+val EmeraldInk = Color(0xFF146C2E)
+val EmeraldInkContainer = Color(0xFFC4EED0)
+val EmeraldInkOnContainer = Color(0xFF072711)
 
-val CrimsonError = Color(0xFFBE123C)
-val CrimsonContainer = Color(0xFFFFE4E6)
+val SteelCyan = GoogleSkyLight
+val SteelCyanContainer = GoogleSkyContainerLight
+val SteelCyanOnContainer = GoogleSkyOnContainerLight
 
-val TextPrimaryLight = Color(0xFF0F172A)
-val TextSecondaryLight = Color(0xFF475569)
+val WarmAmber = Color(0xFF8F4E00)
+val WarmAmberContainer = Color(0xFFFFEFC3)
+
+val CrimsonError = Color(0xFFB3261E)
+val CrimsonContainer = Color(0xFFF9DEDC)
+
+val TextPrimaryLight = Color(0xFF1A1C20)
+val TextSecondaryLight = Color(0xFF44474F)
 
 // Terminal Color Presets
 data class TerminalPalette(
@@ -73,20 +102,20 @@ data class TerminalPalette(
 val TerminalPalettes = listOf(
     TerminalPalette(
         id = "obsidian",
-        label = "Obsidian Phosphor",
-        background = Color(0xFF080C12),
-        surface = Color(0xFF111822),
-        foreground = Color(0xFFE2E8F0),
-        muted = Color(0xFF64748B),
-        promptUser = Color(0xFF39D353),
-        promptPath = Color(0xFF38BDF8),
-        promptSymbol = Color(0xFF39D353),
-        stderr = Color(0xFFFB7185),
+        label = "Material Dark",
+        background = Color(0xFF111318),
+        surface = Color(0xFF1D2024),
+        foreground = Color(0xFFE2E2E9),
+        muted = Color(0xFF8E9099),
+        promptUser = Color(0xFFA8C7FA),
+        promptPath = Color(0xFF7FCFFF),
+        promptSymbol = Color(0xFF6DD58C),
+        stderr = Color(0xFFF2B8B5),
         ansi = listOf(
-            Color(0xFF1E293B), Color(0xFFF43F5E), Color(0xFF39D353), Color(0xFFF59E0B),
-            Color(0xFF38BDF8), Color(0xFFA78BFA), Color(0xFF2DD4BF), Color(0xFFCBD5E1),
-            Color(0xFF475569), Color(0xFFFB7185), Color(0xFF6EE7B7), Color(0xFFFCD34D),
-            Color(0xFF7DD3FC), Color(0xFFC4B5FD), Color(0xFF5EEAD4), Color(0xFFF8FAFC),
+            Color(0xFF282A2F), Color(0xFFF2B8B5), Color(0xFF6DD58C), Color(0xFFFDD663),
+            Color(0xFFA8C7FA), Color(0xFFD7BDE4), Color(0xFF7FCFFF), Color(0xFFC4C6D0),
+            Color(0xFF5F6368), Color(0xFFF9DEDC), Color(0xFFC4EED0), Color(0xFFFFEFC3),
+            Color(0xFFD3E3FD), Color(0xFFECDCFF), Color(0xFFC2E7FF), Color(0xFFFFFFFF),
         ),
     ),
     TerminalPalette(
@@ -109,38 +138,38 @@ val TerminalPalettes = listOf(
     ),
     TerminalPalette(
         id = "amber",
-        label = "Gruvbox Amber",
-        background = Color(0xFF141311),
-        surface = Color(0xFF1E1C19),
-        foreground = Color(0xFFEBDBB2),
-        muted = Color(0xFF928374),
-        promptUser = Color(0xFFFABD2F),
-        promptPath = Color(0xFFB8BB26),
-        promptSymbol = Color(0xFFFE8019),
-        stderr = Color(0xFFFB4934),
+        label = "Warm Slate",
+        background = Color(0xFF181613),
+        surface = Color(0xFF23201B),
+        foreground = Color(0xFFEDE4D4),
+        muted = Color(0xFF9C907E),
+        promptUser = Color(0xFFFDD663),
+        promptPath = Color(0xFF6DD58C),
+        promptSymbol = Color(0xFFFFB74D),
+        stderr = Color(0xFFF2B8B5),
         ansi = listOf(
-            Color(0xFF282828), Color(0xFFCC241D), Color(0xFF98971A), Color(0xFFD79921),
-            Color(0xFF458588), Color(0xFFB16286), Color(0xFF689D6A), Color(0xFFA89984),
-            Color(0xFF665C54), Color(0xFFFB4934), Color(0xFFB8BB26), Color(0xFFFABD2F),
-            Color(0xFF83A598), Color(0xFFD3869B), Color(0xFF8EC07C), Color(0xFFEBDBB2),
+            Color(0xFF2D2822), Color(0xFFF28B82), Color(0xFF81C995), Color(0xFFFDD663),
+            Color(0xFF8AB4F8), Color(0xFFC58AF9), Color(0xFF78D9EC), Color(0xFFDADCE0),
+            Color(0xFF5F6368), Color(0xFFFAD2CF), Color(0xFFCEEAD6), Color(0xFFFEEFC3),
+            Color(0xFFD2E3FC), Color(0xFFE9D2FD), Color(0xFFCBF0F8), Color(0xFFFFFFFF),
         ),
     ),
     TerminalPalette(
         id = "paper",
-        label = "Light Paper",
-        background = Color(0xFFFAFBFD),
-        surface = Color(0xFFEEF2F6),
-        foreground = Color(0xFF0F172A),
-        muted = Color(0xFF64748B),
-        promptUser = Color(0xFF0E8A44),
-        promptPath = Color(0xFF0284C7),
-        promptSymbol = Color(0xFF0E8A44),
-        stderr = Color(0xFFBE123C),
+        label = "Material Light",
+        background = Color(0xFFFAF9FD),
+        surface = Color(0xFFEDEEF4),
+        foreground = Color(0xFF1A1C20),
+        muted = Color(0xFF5F6368),
+        promptUser = Color(0xFF0B57D0),
+        promptPath = Color(0xFF00639B),
+        promptSymbol = Color(0xFF146C2E),
+        stderr = Color(0xFFB3261E),
         ansi = listOf(
-            Color(0xFF1E293B), Color(0xFFBE123C), Color(0xFF0E8A44), Color(0xFFB45309),
-            Color(0xFF0284C7), Color(0xFF7C3AED), Color(0xFF0F766E), Color(0xFF475569),
-            Color(0xFF64748B), Color(0xFFE11D48), Color(0xFF16A34A), Color(0xFFD97706),
-            Color(0xFF2563EB), Color(0xFF9333EA), Color(0xFF0D9488), Color(0xFF0F172A),
+            Color(0xFF1A1C20), Color(0xFFB3261E), Color(0xFF146C2E), Color(0xFF8F4E00),
+            Color(0xFF0B57D0), Color(0xFF6750A4), Color(0xFF00639B), Color(0xFF44474F),
+            Color(0xFF74777F), Color(0xFFD93025), Color(0xFF1E8E3E), Color(0xFFF9AB00),
+            Color(0xFF1A73E8), Color(0xFF9334E6), Color(0xFF12B5CB), Color(0xFF000000),
         ),
     ),
 )

@@ -5,43 +5,44 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardHide
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.keyboard.PcKeyEvent
 import com.example.core.keyboard.PcKeyboardState
 import com.example.core.keyboard.PcSpecialKey
 import com.example.core.shellconfig.ShellConfig
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.InterFontFamily
 
 @Composable
 fun PcKeyboardOverlay(
@@ -56,6 +57,7 @@ fun PcKeyboardOverlay(
     onToggleSuper: () -> Unit,
     onKey: (PcKeyEvent) -> Unit,
     onHide: () -> Unit,
+    onSwitchToAndroidKeyboard: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -75,13 +77,16 @@ fun PcKeyboardOverlay(
     }
 
     val useUpper = state.shift xor state.capsLock
+    val scheme = MaterialTheme.colorScheme
 
-    val keyBg = shellConfig.windowBgColor
-    val specialBg = shellConfig.titleBarColor
-    val activeAccent = shellConfig.accentColor
-    val fg = shellConfig.textColor
-    val muted = shellConfig.mutedColor
-    val borderCol = shellConfig.borderColor
+    // Authentic Google Gboard Material 3 tonal palette
+    val trayBg = scheme.surfaceContainer
+    val keyBg = scheme.surfaceContainerHighest
+    val specialBg = scheme.secondaryContainer.copy(alpha = 0.55f)
+    val activeBg = scheme.primaryContainer
+    val activeFg = scheme.onPrimaryContainer
+    val fg = scheme.onSurface
+    val muted = scheme.onSurfaceVariant
 
     AnimatedVisibility(
         visible = state.visible,
@@ -89,261 +94,279 @@ fun PcKeyboardOverlay(
         exit = shrinkVertically(),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(shellConfig.panelBgColor)
-                .border(1.dp, borderCol)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+        Surface(
+            color = trayBg,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shadowElevation = 8.dp,
+            tonalElevation = 4.dp,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            // Compact PC Keyboard Toolbar (target indicator, Fn toggle, hide)
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(
-                    text = "PC KEYBOARD · $activeTargetLabel",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = activeAccent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                KeyCap(
-                    label = if (state.showFunctionRow) "FN ▲" else "FN ▼",
-                    bg = if (state.showFunctionRow) activeAccent.copy(alpha = 0.2f) else specialBg,
-                    fg = if (state.showFunctionRow) activeAccent else fg,
-                    borderCol = if (state.showFunctionRow) activeAccent else borderCol,
-                    height = 24.dp,
-                    fontSize = 9.sp,
-                    modifier = Modifier.padding(end = 4.dp).width(46.dp),
-                    onClick = onToggleFunctionRow,
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(specialBg)
-                        .border(1.dp, borderCol, RoundedCornerShape(5.dp))
-                        .clickable { onHide() }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                        .testTag("pc_keyboard_hide"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardHide,
-                        contentDescription = "Hide PC keyboard",
-                        tint = muted,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-
-            // Optional Function & Navigation Row (ESC, F1–F12, HOME, END, PGUP, PGDN, DEL)
-            if (state.showFunctionRow) {
+                // Gboard-style Toolbar
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    KeyCap("ESC", specialBg, fg, borderCol, height = 28.dp, fontSize = 8.5.sp, weight = 1.2f) {
-                        dispatchKey(PcSpecialKey.ESCAPE)
-                    }
-                    val fKeys = listOf(
-                        "F1" to PcSpecialKey.F1, "F2" to PcSpecialKey.F2, "F3" to PcSpecialKey.F3,
-                        "F4" to PcSpecialKey.F4, "F5" to PcSpecialKey.F5, "F6" to PcSpecialKey.F6,
-                        "F7" to PcSpecialKey.F7, "F8" to PcSpecialKey.F8, "F9" to PcSpecialKey.F9,
-                        "F10" to PcSpecialKey.F10, "F11" to PcSpecialKey.F11, "F12" to PcSpecialKey.F12,
+                    Text(
+                        text = "PC Keyboard · $activeTargetLabel",
+                        fontFamily = InterFontFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    fKeys.forEach { (label, key) ->
-                        KeyCap(label, specialBg, muted, borderCol, height = 28.dp, fontSize = 8.sp, weight = 0.9f) {
-                            dispatchKey(key)
+                    KeyCap(
+                        label = "Android KB",
+                        bg = specialBg,
+                        fg = fg,
+                        height = 28.dp,
+                        fontSize = 9.5.sp,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .width(72.dp)
+                            .testTag("pc_keyboard_switch_android"),
+                        onClick = onSwitchToAndroidKeyboard,
+                    )
+                    KeyCap(
+                        label = if (state.showFunctionRow) "FN ▲" else "FN ▼",
+                        bg = if (state.showFunctionRow) activeBg else specialBg,
+                        fg = if (state.showFunctionRow) activeFg else fg,
+                        height = 28.dp,
+                        fontSize = 10.sp,
+                        shape = CircleShape,
+                        modifier = Modifier.padding(end = 6.dp).width(52.dp),
+                        onClick = onToggleFunctionRow,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 38.dp, height = 28.dp)
+                            .clip(CircleShape)
+                            .background(specialBg)
+                            .clickable { onHide() }
+                            .testTag("pc_keyboard_hide"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardHide,
+                            contentDescription = "Hide PC keyboard",
+                            tint = fg,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
+                // Function & Navigation Row
+                if (state.showFunctionRow) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        KeyCap("ESC", specialBg, fg, height = 30.dp, fontSize = 9.sp, weight = 1.2f, shape = RoundedCornerShape(7.dp)) {
+                            dispatchKey(PcSpecialKey.ESCAPE)
+                        }
+                        val fKeys = listOf(
+                            "F1" to PcSpecialKey.F1, "F2" to PcSpecialKey.F2, "F3" to PcSpecialKey.F3,
+                            "F4" to PcSpecialKey.F4, "F5" to PcSpecialKey.F5, "F6" to PcSpecialKey.F6,
+                            "F7" to PcSpecialKey.F7, "F8" to PcSpecialKey.F8, "F9" to PcSpecialKey.F9,
+                            "F10" to PcSpecialKey.F10, "F11" to PcSpecialKey.F11, "F12" to PcSpecialKey.F12,
+                        )
+                        fKeys.forEach { (label, key) ->
+                            KeyCap(label, specialBg, muted, height = 30.dp, fontSize = 8.5.sp, weight = 0.9f, shape = RoundedCornerShape(7.dp)) {
+                                dispatchKey(key)
+                            }
+                        }
+                        KeyCap("DEL", scheme.errorContainer.copy(alpha = 0.7f), scheme.onErrorContainer, height = 30.dp, fontSize = 8.5.sp, weight = 1.15f, shape = RoundedCornerShape(7.dp)) {
+                            dispatchKey(PcSpecialKey.DELETE)
                         }
                     }
-                    KeyCap("DEL", specialBg, shellConfig.dangerColor, borderCol, height = 28.dp, fontSize = 8.sp, weight = 1.15f) {
-                        dispatchKey(PcSpecialKey.DELETE)
+                }
+
+                // Number / Symbol Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val nums = if (state.shift) {
+                        listOf('~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+')
+                    } else {
+                        listOf('`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=')
+                    }
+                    nums.forEach { ch ->
+                        KeyCap(ch.toString(), keyBg, fg, height = 36.dp, fontSize = 12.sp, weight = 1f) {
+                            dispatchKey(PcSpecialKey.CHAR, ch)
+                        }
+                    }
+                    KeyCap("⌫", specialBg, fg, height = 36.dp, fontSize = 14.sp, weight = 1.6f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.BACKSPACE)
                     }
                 }
-            }
 
-            // Number / Symbol Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                val nums = if (state.shift) {
-                    listOf('~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+')
-                } else {
-                    listOf('`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=')
-                }
-                nums.forEach { ch ->
-                    KeyCap(ch.toString(), keyBg, fg, borderCol, height = 34.dp, fontSize = 11.5.sp, weight = 1f) {
-                        dispatchKey(PcSpecialKey.CHAR, ch)
+                // QWERTY Row 1
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    KeyCap("TAB", specialBg, fg, height = 37.dp, fontSize = 9.5.sp, weight = 1.45f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.TAB)
+                    }
+                    "qwertyuiop".forEach { ch ->
+                        val out = if (useUpper) ch.uppercaseChar() else ch
+                        KeyCap(out.toString(), keyBg, fg, height = 37.dp, fontSize = 13.sp, weight = 1f) {
+                            dispatchKey(PcSpecialKey.CHAR, out)
+                        }
+                    }
+                    val b1 = if (state.shift) '{' else '['
+                    val b2 = if (state.shift) '}' else ']'
+                    val b3 = if (state.shift) '|' else '\\'
+                    KeyCap(b1.toString(), keyBg, fg, height = 37.dp, fontSize = 11.5.sp, weight = 0.85f) {
+                        dispatchKey(PcSpecialKey.CHAR, b1)
+                    }
+                    KeyCap(b2.toString(), keyBg, fg, height = 37.dp, fontSize = 11.5.sp, weight = 0.85f) {
+                        dispatchKey(PcSpecialKey.CHAR, b2)
+                    }
+                    KeyCap(b3.toString(), keyBg, fg, height = 37.dp, fontSize = 11.5.sp, weight = 0.85f) {
+                        dispatchKey(PcSpecialKey.CHAR, b3)
                     }
                 }
-                KeyCap("⌫", specialBg, fg, borderCol, height = 34.dp, fontSize = 13.sp, weight = 1.6f) {
-                    dispatchKey(PcSpecialKey.BACKSPACE)
-                }
-            }
 
-            // QWERTY Row 1
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                KeyCap("TAB", specialBg, fg, borderCol, height = 35.dp, fontSize = 9.sp, weight = 1.45f) {
-                    dispatchKey(PcSpecialKey.TAB)
-                }
-                val r1 = "qwertyuiop"
-                r1.forEach { ch ->
-                    val out = if (useUpper) ch.uppercaseChar() else ch
-                    KeyCap(out.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 12.sp, weight = 1f) {
-                        dispatchKey(PcSpecialKey.CHAR, out)
+                // Home Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    KeyCap(
+                        label = "CAPS",
+                        bg = if (state.capsLock) activeBg else specialBg,
+                        fg = if (state.capsLock) activeFg else fg,
+                        height = 37.dp,
+                        fontSize = 9.sp,
+                        weight = 1.6f,
+                        shape = CircleShape,
+                        onClick = onToggleCaps,
+                    )
+                    "asdfghjkl".forEach { ch ->
+                        val out = if (useUpper) ch.uppercaseChar() else ch
+                        KeyCap(out.toString(), keyBg, fg, height = 37.dp, fontSize = 13.sp, weight = 1f) {
+                            dispatchKey(PcSpecialKey.CHAR, out)
+                        }
+                    }
+                    val semi = if (state.shift) ':' else ';'
+                    val quot = if (state.shift) '"' else '\''
+                    KeyCap(semi.toString(), keyBg, fg, height = 37.dp, fontSize = 11.5.sp, weight = 0.9f) {
+                        dispatchKey(PcSpecialKey.CHAR, semi)
+                    }
+                    KeyCap(quot.toString(), keyBg, fg, height = 37.dp, fontSize = 11.5.sp, weight = 0.9f) {
+                        dispatchKey(PcSpecialKey.CHAR, quot)
+                    }
+                    KeyCap("↵", activeBg, activeFg, height = 37.dp, fontSize = 15.sp, weight = 1.85f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.ENTER)
                     }
                 }
-                val b1 = if (state.shift) '{' else '['
-                val b2 = if (state.shift) '}' else ']'
-                val b3 = if (state.shift) '|' else '\\'
-                KeyCap(b1.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.sp, weight = 0.85f) {
-                    dispatchKey(PcSpecialKey.CHAR, b1)
-                }
-                KeyCap(b2.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.sp, weight = 0.85f) {
-                    dispatchKey(PcSpecialKey.CHAR, b2)
-                }
-                KeyCap(b3.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.sp, weight = 0.85f) {
-                    dispatchKey(PcSpecialKey.CHAR, b3)
-                }
-            }
 
-            // Home Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                KeyCap(
-                    label = "CAPS",
-                    bg = if (state.capsLock) activeAccent.copy(alpha = 0.25f) else specialBg,
-                    fg = if (state.capsLock) activeAccent else fg,
-                    borderCol = if (state.capsLock) activeAccent else borderCol,
-                    height = 35.dp,
-                    fontSize = 8.5.sp,
-                    weight = 1.6f,
-                    onClick = onToggleCaps,
-                )
-                "asdfghjkl".forEach { ch ->
-                    val out = if (useUpper) ch.uppercaseChar() else ch
-                    KeyCap(out.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 12.sp, weight = 1f) {
-                        dispatchKey(PcSpecialKey.CHAR, out)
+                // Shift + ZXCV Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    KeyCap(
+                        label = "⇧",
+                        bg = if (state.shift) activeBg else specialBg,
+                        fg = if (state.shift) activeFg else fg,
+                        height = 37.dp,
+                        fontSize = 14.sp,
+                        weight = 1.75f,
+                        shape = CircleShape,
+                        onClick = onToggleShift,
+                    )
+                    "zxcvbnm".forEach { ch ->
+                        val out = if (useUpper) ch.uppercaseChar() else ch
+                        KeyCap(out.toString(), keyBg, fg, height = 37.dp, fontSize = 13.sp, weight = 1f) {
+                            dispatchKey(PcSpecialKey.CHAR, out)
+                        }
+                    }
+                    val p1 = if (state.shift) '<' else ','
+                    val p2 = if (state.shift) '>' else '.'
+                    val p3 = if (state.shift) '?' else '/'
+                    KeyCap(p1.toString(), keyBg, fg, height = 37.dp, fontSize = 12.sp, weight = 0.95f) {
+                        dispatchKey(PcSpecialKey.CHAR, p1)
+                    }
+                    KeyCap(p2.toString(), keyBg, fg, height = 37.dp, fontSize = 12.sp, weight = 0.95f) {
+                        dispatchKey(PcSpecialKey.CHAR, p2)
+                    }
+                    KeyCap(p3.toString(), keyBg, fg, height = 37.dp, fontSize = 12.sp, weight = 0.95f) {
+                        dispatchKey(PcSpecialKey.CHAR, p3)
+                    }
+                    KeyCap("↑", specialBg, fg, height = 37.dp, fontSize = 13.sp, weight = 1.15f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.ARROW_UP)
+                    }
+                    KeyCap("HM", specialBg, muted, height = 37.dp, fontSize = 8.5.sp, weight = 1f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.HOME)
                     }
                 }
-                val semi = if (state.shift) ':' else ';'
-                val quot = if (state.shift) '"' else '\''
-                KeyCap(semi.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.sp, weight = 0.9f) {
-                    dispatchKey(PcSpecialKey.CHAR, semi)
-                }
-                KeyCap(quot.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.sp, weight = 0.9f) {
-                    dispatchKey(PcSpecialKey.CHAR, quot)
-                }
-                KeyCap("ENTER", activeAccent.copy(alpha = 0.22f), activeAccent, activeAccent.copy(alpha = 0.6f), height = 35.dp, fontSize = 9.sp, weight = 1.85f) {
-                    dispatchKey(PcSpecialKey.ENTER)
-                }
-            }
 
-            // Shift + ZXCV Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                KeyCap(
-                    label = "SHIFT",
-                    bg = if (state.shift) activeAccent.copy(alpha = 0.25f) else specialBg,
-                    fg = if (state.shift) activeAccent else fg,
-                    borderCol = if (state.shift) activeAccent else borderCol,
-                    height = 35.dp,
-                    fontSize = 8.5.sp,
-                    weight = 1.75f,
-                    onClick = onToggleShift,
-                )
-                "zxcvbnm".forEach { ch ->
-                    val out = if (useUpper) ch.uppercaseChar() else ch
-                    KeyCap(out.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 12.sp, weight = 1f) {
-                        dispatchKey(PcSpecialKey.CHAR, out)
+                // Bottom Modifier Row + Space Pill + Arrows
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    KeyCap(
+                        label = "CTRL",
+                        bg = if (state.ctrl) activeBg else specialBg,
+                        fg = if (state.ctrl) activeFg else fg,
+                        height = 38.dp,
+                        fontSize = 9.sp,
+                        weight = 1.3f,
+                        shape = CircleShape,
+                        onClick = onToggleCtrl,
+                    )
+                    KeyCap(
+                        label = "SYS",
+                        bg = if (state.superKey) scheme.tertiaryContainer else specialBg,
+                        fg = if (state.superKey) scheme.onTertiaryContainer else fg,
+                        height = 38.dp,
+                        fontSize = 9.sp,
+                        weight = 1.05f,
+                        shape = CircleShape,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onKey(PcKeyEvent(PcSpecialKey.SUPER, superKey = true))
+                        },
+                    )
+                    KeyCap(
+                        label = "ALT",
+                        bg = if (state.alt) activeBg else specialBg,
+                        fg = if (state.alt) activeFg else fg,
+                        height = 38.dp,
+                        fontSize = 9.sp,
+                        weight = 1.1f,
+                        shape = CircleShape,
+                        onClick = onToggleAlt,
+                    )
+                    KeyCap("space", keyBg, muted, height = 38.dp, fontSize = 11.sp, weight = 3.9f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.CHAR, ' ')
                     }
-                }
-                val p1 = if (state.shift) '<' else ','
-                val p2 = if (state.shift) '>' else '.'
-                val p3 = if (state.shift) '?' else '/'
-                KeyCap(p1.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.5.sp, weight = 0.95f) {
-                    dispatchKey(PcSpecialKey.CHAR, p1)
-                }
-                KeyCap(p2.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.5.sp, weight = 0.95f) {
-                    dispatchKey(PcSpecialKey.CHAR, p2)
-                }
-                KeyCap(p3.toString(), keyBg, fg, borderCol, height = 35.dp, fontSize = 11.5.sp, weight = 0.95f) {
-                    dispatchKey(PcSpecialKey.CHAR, p3)
-                }
-                KeyCap("↑", specialBg, fg, borderCol, height = 35.dp, fontSize = 13.sp, weight = 1.15f) {
-                    dispatchKey(PcSpecialKey.ARROW_UP)
-                }
-                KeyCap("HM", specialBg, muted, borderCol, height = 35.dp, fontSize = 8.sp, weight = 1f) {
-                    dispatchKey(PcSpecialKey.HOME)
-                }
-            }
-
-            // Bottom Modifier Row + Space + Arrows
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                KeyCap(
-                    label = "CTRL",
-                    bg = if (state.ctrl) activeAccent.copy(alpha = 0.28f) else specialBg,
-                    fg = if (state.ctrl) activeAccent else fg,
-                    borderCol = if (state.ctrl) activeAccent else borderCol,
-                    height = 36.dp,
-                    fontSize = 8.5.sp,
-                    weight = 1.3f,
-                    onClick = onToggleCtrl,
-                )
-                KeyCap(
-                    label = "SYS",
-                    bg = if (state.superKey) shellConfig.secondaryColor.copy(alpha = 0.28f) else specialBg,
-                    fg = if (state.superKey) shellConfig.secondaryColor else fg,
-                    borderCol = if (state.superKey) shellConfig.secondaryColor else borderCol,
-                    height = 36.dp,
-                    fontSize = 8.5.sp,
-                    weight = 1.05f,
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onKey(PcKeyEvent(PcSpecialKey.SUPER, superKey = true))
-                    },
-                )
-                KeyCap(
-                    label = "ALT",
-                    bg = if (state.alt) activeAccent.copy(alpha = 0.28f) else specialBg,
-                    fg = if (state.alt) activeAccent else fg,
-                    borderCol = if (state.alt) activeAccent else borderCol,
-                    height = 36.dp,
-                    fontSize = 8.5.sp,
-                    weight = 1.1f,
-                    onClick = onToggleAlt,
-                )
-                KeyCap("SPACE", keyBg, muted, borderCol, height = 36.dp, fontSize = 9.sp, weight = 3.9f) {
-                    dispatchKey(PcSpecialKey.CHAR, ' ')
-                }
-                KeyCap("←", specialBg, fg, borderCol, height = 36.dp, fontSize = 13.sp, weight = 1.0f) {
-                    dispatchKey(PcSpecialKey.ARROW_LEFT)
-                }
-                KeyCap("↓", specialBg, fg, borderCol, height = 36.dp, fontSize = 13.sp, weight = 1.0f) {
-                    dispatchKey(PcSpecialKey.ARROW_DOWN)
-                }
-                KeyCap("→", specialBg, fg, borderCol, height = 36.dp, fontSize = 13.sp, weight = 1.0f) {
-                    dispatchKey(PcSpecialKey.ARROW_RIGHT)
-                }
-                KeyCap("END", specialBg, muted, borderCol, height = 36.dp, fontSize = 8.sp, weight = 1.0f) {
-                    dispatchKey(PcSpecialKey.END)
+                    KeyCap("←", specialBg, fg, height = 38.dp, fontSize = 13.sp, weight = 1.0f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.ARROW_LEFT)
+                    }
+                    KeyCap("↓", specialBg, fg, height = 38.dp, fontSize = 13.sp, weight = 1.0f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.ARROW_DOWN)
+                    }
+                    KeyCap("→", specialBg, fg, height = 38.dp, fontSize = 13.sp, weight = 1.0f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.ARROW_RIGHT)
+                    }
+                    KeyCap("END", specialBg, muted, height = 38.dp, fontSize = 8.5.sp, weight = 1.0f, shape = CircleShape) {
+                        dispatchKey(PcSpecialKey.END)
+                    }
                 }
             }
         }
@@ -353,27 +376,26 @@ fun PcKeyboardOverlay(
 @Composable
 private fun RowScope.KeyCap(
     label: String,
-    bg: androidx.compose.ui.graphics.Color,
-    fg: androidx.compose.ui.graphics.Color,
-    borderCol: androidx.compose.ui.graphics.Color,
+    bg: Color,
+    fg: Color,
     height: Dp,
-    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontSize: TextUnit,
     weight: Float,
+    shape: Shape = RoundedCornerShape(9.dp),
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .weight(weight)
             .height(height)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(shape)
             .background(bg)
-            .border(1.dp, borderCol, RoundedCornerShape(5.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = InterFontFamily,
             fontSize = fontSize,
             fontWeight = FontWeight.Medium,
             color = fg,
@@ -385,26 +407,25 @@ private fun RowScope.KeyCap(
 @Composable
 private fun KeyCap(
     label: String,
-    bg: androidx.compose.ui.graphics.Color,
-    fg: androidx.compose.ui.graphics.Color,
-    borderCol: androidx.compose.ui.graphics.Color,
+    bg: Color,
+    fg: Color,
     height: Dp,
-    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontSize: TextUnit,
+    shape: Shape = RoundedCornerShape(9.dp),
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(shape)
             .background(bg)
-            .border(1.dp, borderCol, RoundedCornerShape(5.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = InterFontFamily,
             fontSize = fontSize,
             fontWeight = FontWeight.Medium,
             color = fg,

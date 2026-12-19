@@ -1,7 +1,6 @@
 package com.example.ui.desktop
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,7 +76,7 @@ fun UiStudioWindow(
     onApplyPreset: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var mode by remember { mutableIntStateOf(0) } // 0 = Figma Canvas, 1 = Theme Inspector, 2 = shell.json Code
+    var mode by remember { mutableIntStateOf(0) }
     var rawJson by remember { mutableStateOf(savedDraftJson.ifBlank { currentConfig.toPrettyJson() }) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -87,35 +86,39 @@ fun UiStudioWindow(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Toolbar
+    val scheme = MaterialTheme.colorScheme
+
+    Column(modifier = modifier.fillMaxSize().background(scheme.surface)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(scheme.surfaceContainerLow)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(
                 selected = mode == 0,
                 onClick = { mode = 0 },
+                shape = CircleShape,
                 leadingIcon = { Icon(Icons.Outlined.DashboardCustomize, null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Canvas", fontSize = 11.sp) },
+                label = { Text("Canvas") },
                 modifier = Modifier.testTag("ui_studio_tab_canvas"),
             )
             FilterChip(
                 selected = mode == 1,
                 onClick = { mode = 1 },
+                shape = CircleShape,
                 leadingIcon = { Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Theme", fontSize = 11.sp) },
+                label = { Text("Theme") },
             )
             FilterChip(
                 selected = mode == 2,
                 onClick = { mode = 2 },
+                shape = CircleShape,
                 leadingIcon = { Icon(Icons.Outlined.Code, null, modifier = Modifier.size(16.dp)) },
-                label = { Text("shell.json", fontSize = 11.sp) },
+                label = { Text("shell.json") },
             )
             if (mode == 2) {
                 Button(
@@ -123,15 +126,16 @@ fun UiStudioWindow(
                         val res = onApplyRawJson(rawJson)
                         errorMsg = res.exceptionOrNull()?.message
                     },
+                    shape = CircleShape,
                     modifier = Modifier.testTag("ui_studio_hot_reload"),
                 ) {
-                    Icon(Icons.Outlined.Bolt, null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Outlined.Bolt, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Hot-Reload", fontSize = 11.sp)
+                    Text("Apply")
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
 
         if (mode == 0) {
             FigmaCanvasEditor(
@@ -157,23 +161,26 @@ fun UiStudioWindow(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Live Shell Tree · ~/.config/lincore/shell.json",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    text = "Saved to ~/.config/lincore/shell.json",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = scheme.onSurfaceVariant,
                 )
 
-                // Preset Selector
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FilterChip(
                         selected = currentConfig.presetId == "workstation",
                         onClick = { onApplyPreset("workstation") },
-                        label = { Text("Workstation") },
+                        shape = CircleShape,
+                        label = { Text("Material Dark") },
                     )
                     FilterChip(
                         selected = currentConfig.presetId == "classic",
                         onClick = { onApplyPreset("classic") },
-                        label = { Text("Linux Classic") },
+                        shape = CircleShape,
+                        label = { Text("Material Light") },
                     )
                     TextButton(onClick = { onApplyPreset("workstation") }) {
                         Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
@@ -182,60 +189,60 @@ fun UiStudioWindow(
                     }
                 }
 
-                // Panel node
-                NodeSection("panel { ... }") {
+                NodeSection("Panel & Bar") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = currentConfig.panelPosition == "top",
                             onClick = { onApplyConfig(currentConfig.copy(presetId = "custom", panelPosition = "top")) },
-                            label = { Text("position: top") },
+                            shape = CircleShape,
+                            label = { Text("Top Bar") },
                         )
                         FilterChip(
                             selected = currentConfig.panelPosition == "bottom",
                             onClick = { onApplyConfig(currentConfig.copy(presetId = "custom", panelPosition = "bottom")) },
-                            label = { Text("position: bottom") },
+                            shape = CircleShape,
+                            label = { Text("Bottom Shelf") },
                         )
                     }
                     LabeledSlider(
-                        label = "heightDp",
+                        label = "Bar Height",
                         valueText = "${currentConfig.panelHeightDp} dp",
                         value = currentConfig.panelHeightDp.toFloat(),
                         range = 36f..60f,
                         onChange = { onApplyConfig(currentConfig.copy(presetId = "custom", panelHeightDp = it.toInt())) },
                     )
-                    InlineToggle("showWorkspaces", currentConfig.showWorkspaces) {
+                    InlineToggle("Show Workspaces (1–4)", currentConfig.showWorkspaces) {
                         onApplyConfig(currentConfig.copy(presetId = "custom", showWorkspaces = it))
                     }
-                    InlineToggle("showRamTray", currentConfig.showRamTray) {
+                    InlineToggle("Show RAM Tray", currentConfig.showRamTray) {
                         onApplyConfig(currentConfig.copy(presetId = "custom", showRamTray = it))
                     }
                 }
 
-                // Window Chrome node
-                NodeSection("window { ... }") {
+                NodeSection("Windows") {
                     LabeledSlider(
-                        label = "cornerRadiusDp",
+                        label = "Corner Radius",
                         valueText = "${currentConfig.windowCornerRadiusDp} dp",
                         value = currentConfig.windowCornerRadiusDp.toFloat(),
-                        range = 0f..24f,
+                        range = 0f..32f,
                         onChange = { onApplyConfig(currentConfig.copy(presetId = "custom", windowCornerRadiusDp = it.toInt())) },
                     )
                     LabeledSlider(
-                        label = "borderWidthDp",
+                        label = "Border Width",
                         valueText = String.format("%.1f dp", currentConfig.windowBorderWidthDp),
                         value = currentConfig.windowBorderWidthDp,
                         range = 0f..3f,
                         onChange = { onApplyConfig(currentConfig.copy(presetId = "custom", windowBorderWidthDp = it)) },
                     )
                     LabeledSlider(
-                        label = "titleBarHeightDp",
+                        label = "Title Bar Height",
                         valueText = "${currentConfig.windowTitleBarHeightDp} dp",
                         value = currentConfig.windowTitleBarHeightDp.toFloat(),
-                        range = 32f..52f,
+                        range = 32f..56f,
                         onChange = { onApplyConfig(currentConfig.copy(presetId = "custom", windowTitleBarHeightDp = it.toInt())) },
                     )
                     LabeledSlider(
-                        label = "opacity",
+                        label = "Window Opacity",
                         valueText = "${(currentConfig.windowOpacity * 100).toInt()}%",
                         value = currentConfig.windowOpacity,
                         range = 0.72f..1f,
@@ -243,16 +250,15 @@ fun UiStudioWindow(
                     )
                 }
 
-                // Desktop node
-                NodeSection("desktop { ... }") {
-                    InlineToggle("showDock", currentConfig.showDock) {
+                NodeSection("Desktop & Dock") {
+                    InlineToggle("Show Floating Dock", currentConfig.showDock) {
                         onApplyConfig(currentConfig.copy(presetId = "custom", showDock = it))
                     }
-                    InlineToggle("showIcons", currentConfig.showDesktopIcons) {
+                    InlineToggle("Show Desktop Icons", currentConfig.showDesktopIcons) {
                         onApplyConfig(currentConfig.copy(presetId = "custom", showDesktopIcons = it))
                     }
                     LabeledSlider(
-                        label = "wallpaperDim",
+                        label = "Wallpaper Dim",
                         valueText = "${(currentConfig.wallpaperDimAlpha * 100).toInt()}%",
                         value = currentConfig.wallpaperDimAlpha,
                         range = 0f..0.8f,
@@ -260,15 +266,14 @@ fun UiStudioWindow(
                     )
                 }
 
-                // Tokens / Color Palette node
-                NodeSection("tokens { accent, fontScale }") {
+                NodeSection("Accent & Scale") {
                     val accentSwatches = listOf(
-                        "#39D353" to "Phosphor",
-                        "#38BDF8" to "Cyan",
-                        "#A78BFA" to "Violet",
-                        "#F59E0B" to "Amber",
-                        "#2DD4BF" to "Teal",
-                        "#FB7185" to "Coral",
+                        "#A8C7FA" to "Pixel Blue",
+                        "#7FCFFF" to "Sky",
+                        "#6DD58C" to "Sage",
+                        "#FDD663" to "Amber",
+                        "#D7BDE4" to "Lavender",
+                        "#F2B8B5" to "Coral",
                     )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -277,26 +282,26 @@ fun UiStudioWindow(
                         accentSwatches.forEach { (hex, name) ->
                             val selected = currentConfig.accentHex.equals(hex, ignoreCase = true)
                             val col = Color(android.graphics.Color.parseColor(hex))
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(
-                                        if (selected) 2.dp else 1.dp,
-                                        if (selected) col else MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(8.dp),
-                                    )
-                                    .clickable { onApplyConfig(currentConfig.copy(presetId = "custom", accentHex = hex)) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Surface(
+                                color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                                shape = CircleShape,
+                                modifier = Modifier.clickable {
+                                    onApplyConfig(currentConfig.copy(presetId = "custom", accentHex = hex))
+                                },
                             ) {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(col))
-                                Text(name, style = MaterialTheme.typography.labelSmall)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(Modifier.size(12.dp).clip(CircleShape).background(col))
+                                    Text(name, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
                     LabeledSlider(
-                        label = "fontScale",
+                        label = "Title Font Scale",
                         valueText = String.format("%.2fx", currentConfig.fontScale),
                         value = currentConfig.fontScale,
                         range = 0.8f..1.25f,
@@ -305,20 +310,18 @@ fun UiStudioWindow(
                 }
             }
         } else {
-            // Raw Declarative shell.json Editor
-            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth().background(scheme.surfaceContainerLowest)) {
                 if (errorMsg != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .background(scheme.errorContainer)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Text(
                             text = "JSON error: $errorMsg",
-                            fontFamily = JetBrainsMonoFontFamily,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            color = scheme.onErrorContainer,
                         )
                     }
                 }
@@ -340,7 +343,7 @@ fun UiStudioWindow(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.5.sp,
                                 lineHeight = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.5f),
                             )
                         }
                     }
@@ -355,9 +358,9 @@ fun UiStudioWindow(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.5.sp,
                             lineHeight = 18.sp,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color = scheme.onSurface,
                         ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        cursorBrush = SolidColor(scheme.primary),
                         modifier = Modifier.weight(1f).padding(end = 12.dp).testTag("ui_studio_json_editor"),
                     )
                 }
@@ -368,23 +371,23 @@ fun UiStudioWindow(
 
 @Composable
 private fun NodeSection(title: String, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = title,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.secondary,
-        )
-        content()
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            content()
+        }
     }
 }
 
@@ -392,8 +395,8 @@ private fun NodeSection(title: String, content: @Composable () -> Unit) {
 private fun LabeledSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
-            Text(valueText, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(valueText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
         Slider(value = value, onValueChange = onChange, valueRange = range)
     }
@@ -402,7 +405,7 @@ private fun LabeledSlider(label: String, valueText: String, value: Float, range:
 @Composable
 private fun InlineToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+        Text(label, style = MaterialTheme.typography.bodySmall)
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

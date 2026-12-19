@@ -5,47 +5,47 @@ import org.json.JSONObject
 import java.io.File
 
 enum class ShellPreset(val id: String, val label: String, val subtitle: String) {
-    WORKSTATION("workstation", "Linux Workstation", "Hyprland / Wayland style top bar + floating dock"),
-    CLASSIC("classic", "Linux Classic", "XFCE style bottom taskbar + app menu"),
+    WORKSTATION("workstation", "Material Dark", "Google Material 3 dark tonal bar + floating pill dock"),
+    CLASSIC("classic", "Material Light", "ChromeOS style light bottom shelf + clean rounded windows"),
     CUSTOM("custom", "Custom Shell", "Driven directly by ~/.config/lincore/shell.json"),
 }
 
 data class ShellConfig(
     val presetId: String = "workstation",
     val panelPosition: String = "top", // "top" or "bottom"
-    val panelHeightDp: Int = 44,
+    val panelHeightDp: Int = 48,
     val showDock: Boolean = true,
     val showDesktopIcons: Boolean = true,
     val showWorkspaces: Boolean = true,
     val showRamTray: Boolean = true,
-    val windowCornerRadiusDp: Int = 12,
-    val windowBorderWidthDp: Float = 1f,
-    val windowTitleBarHeightDp: Int = 38,
-    val windowOpacity: Float = 0.96f,
-    val wallpaperDimAlpha: Float = 0.30f,
+    val windowCornerRadiusDp: Int = 24,
+    val windowBorderWidthDp: Float = 0.5f,
+    val windowTitleBarHeightDp: Int = 44,
+    val windowOpacity: Float = 0.98f,
+    val wallpaperDimAlpha: Float = 0.24f,
     val desktopGridColumns: Int = 3,
     val fontScale: Float = 1.0f,
-    val bgHex: String = "#0A0E14",
-    val windowBgHex: String = "#10161F",
-    val titleBarHex: String = "#16202C",
-    val panelBgHex: String = "#0E141D",
-    val accentHex: String = "#39D353",
-    val secondaryHex: String = "#38BDF8",
-    val dangerHex: String = "#F43F5E",
-    val textHex: String = "#E6EDF3",
-    val mutedHex: String = "#94A3B8",
-    val borderHex: String = "#263548",
+    val bgHex: String = "#111318",
+    val windowBgHex: String = "#191C20",
+    val titleBarHex: String = "#22252B",
+    val panelBgHex: String = "#1D2024",
+    val accentHex: String = "#A8C7FA",
+    val secondaryHex: String = "#7FCFFF",
+    val dangerHex: String = "#F2B8B5",
+    val textHex: String = "#E2E2E9",
+    val mutedHex: String = "#C4C6D0",
+    val borderHex: String = "#3A3D45",
 ) {
-    val bgColor: Color get() = parseHexColor(bgHex, Color(0xFF0A0E14))
-    val windowBgColor: Color get() = parseHexColor(windowBgHex, Color(0xFF10161F))
-    val titleBarColor: Color get() = parseHexColor(titleBarHex, Color(0xFF16202C))
-    val panelBgColor: Color get() = parseHexColor(panelBgHex, Color(0xFF0E141D))
-    val accentColor: Color get() = parseHexColor(accentHex, Color(0xFF39D353))
-    val secondaryColor: Color get() = parseHexColor(secondaryHex, Color(0xFF38BDF8))
-    val dangerColor: Color get() = parseHexColor(dangerHex, Color(0xFFF43F5E))
-    val textColor: Color get() = parseHexColor(textHex, Color(0xFFE6EDF3))
-    val mutedColor: Color get() = parseHexColor(mutedHex, Color(0xFF94A3B8))
-    val borderColor: Color get() = parseHexColor(borderHex, Color(0xFF263548))
+    val bgColor: Color get() = parseHexColor(bgHex, Color(0xFF111318))
+    val windowBgColor: Color get() = parseHexColor(windowBgHex, Color(0xFF191C20))
+    val titleBarColor: Color get() = parseHexColor(titleBarHex, Color(0xFF22252B))
+    val panelBgColor: Color get() = parseHexColor(panelBgHex, Color(0xFF1D2024))
+    val accentColor: Color get() = parseHexColor(accentHex, Color(0xFFA8C7FA))
+    val secondaryColor: Color get() = parseHexColor(secondaryHex, Color(0xFF7FCFFF))
+    val dangerColor: Color get() = parseHexColor(dangerHex, Color(0xFFF2B8B5))
+    val textColor: Color get() = parseHexColor(textHex, Color(0xFFE2E2E9))
+    val mutedColor: Color get() = parseHexColor(mutedHex, Color(0xFFC4C6D0))
+    val borderColor: Color get() = parseHexColor(borderHex, Color(0xFF3A3D45))
 
     fun toPrettyJson(): String = JSONObject().apply {
         put("preset", presetId)
@@ -100,27 +100,27 @@ data class ShellConfig(
         val ClassicDefault = ShellConfig(
             presetId = "classic",
             panelPosition = "bottom",
-            panelHeightDp = 46,
+            panelHeightDp = 52,
             showDock = false,
             showDesktopIcons = true,
             showWorkspaces = true,
             showRamTray = true,
-            windowCornerRadiusDp = 6,
-            windowBorderWidthDp = 1.2f,
-            windowTitleBarHeightDp = 36,
+            windowCornerRadiusDp = 22,
+            windowBorderWidthDp = 0.5f,
+            windowTitleBarHeightDp = 44,
             windowOpacity = 0.99f,
-            wallpaperDimAlpha = 0.36f,
+            wallpaperDimAlpha = 0.12f,
             desktopGridColumns = 3,
-            bgHex = "#12171E",
-            windowBgHex = "#1B222C",
-            titleBarHex = "#25303E",
-            panelBgHex = "#151C25",
-            accentHex = "#2DD4BF",
-            secondaryHex = "#60A5FA",
-            dangerHex = "#FB7185",
-            textHex = "#F1F5F9",
-            mutedHex = "#94A3B8",
-            borderHex = "#334155",
+            bgHex = "#EFF3FA",
+            windowBgHex = "#FFFFFF",
+            titleBarHex = "#EDEEF4",
+            panelBgHex = "#F3F6FC",
+            accentHex = "#0B57D0",
+            secondaryHex = "#00639B",
+            dangerHex = "#B3261E",
+            textHex = "#1A1C20",
+            mutedHex = "#44474F",
+            borderHex = "#C4C6D0",
         )
 
         fun forPreset(presetId: String): ShellConfig = when (presetId) {
@@ -143,7 +143,17 @@ object ShellConfigEngine {
             runCatching { file.writeText(default.toPrettyJson() + "\n") }
             return default
         }
-        return parse(file.readText()).getOrElse { ShellConfig.WorkstationDefault }
+        val parsed = parse(file.readText()).getOrElse { ShellConfig.WorkstationDefault }
+        // Automatically migrate untouched legacy neon defaults to the Material 3 theme
+        val isLegacyDefault = parsed.presetId == "workstation" &&
+            parsed.accentHex.equals("#39D353", ignoreCase = true) &&
+            parsed.bgHex.equals("#0A0E14", ignoreCase = true)
+        if (isLegacyDefault) {
+            val upgraded = ShellConfig.WorkstationDefault
+            runCatching { file.writeText(upgraded.toPrettyJson() + "\n") }
+            return upgraded
+        }
+        return parsed
     }
 
     fun save(homeDir: File, config: ShellConfig): Result<File> = runCatching {
@@ -180,28 +190,28 @@ object ShellConfigEngine {
         ShellConfig(
             presetId = root.optString("preset", "custom"),
             panelPosition = if (pos == "bottom") "bottom" else "top",
-            panelHeightDp = (panel?.optInt("heightDp", 44) ?: 44).coerceIn(36, 64),
+            panelHeightDp = (panel?.optInt("heightDp", 48) ?: 48).coerceIn(36, 64),
             showWorkspaces = panel?.optBoolean("showWorkspaces", true) ?: true,
             showRamTray = panel?.optBoolean("showRamTray", true) ?: true,
-            panelBgHex = validHex(panel?.optString("background"), "#0E141D"),
+            panelBgHex = validHex(panel?.optString("background"), "#1D2024"),
             showDock = desktop?.optBoolean("showDock", true) ?: true,
             showDesktopIcons = desktop?.optBoolean("showIcons", true) ?: true,
             desktopGridColumns = (desktop?.optInt("gridColumns", 3) ?: 3).coerceIn(2, 6),
-            wallpaperDimAlpha = (desktop?.optDouble("wallpaperDim", 0.30) ?: 0.30).toFloat().coerceIn(0f, 0.85f),
-            bgHex = validHex(desktop?.optString("background"), "#0A0E14"),
-            windowCornerRadiusDp = (window?.optInt("cornerRadiusDp", 12) ?: 12).coerceIn(0, 28),
-            windowBorderWidthDp = (window?.optDouble("borderWidthDp", 1.0) ?: 1.0).toFloat().coerceIn(0f, 4f),
-            windowTitleBarHeightDp = (window?.optInt("titleBarHeightDp", 38) ?: 38).coerceIn(32, 56),
-            windowOpacity = (window?.optDouble("opacity", 0.96) ?: 0.96).toFloat().coerceIn(0.65f, 1.0f),
-            windowBgHex = validHex(window?.optString("background"), "#10161F"),
-            titleBarHex = validHex(window?.optString("titleBar"), "#16202C"),
-            borderHex = validHex(window?.optString("border"), "#263548"),
+            wallpaperDimAlpha = (desktop?.optDouble("wallpaperDim", 0.24) ?: 0.24).toFloat().coerceIn(0f, 0.85f),
+            bgHex = validHex(desktop?.optString("background"), "#111318"),
+            windowCornerRadiusDp = (window?.optInt("cornerRadiusDp", 24) ?: 24).coerceIn(0, 32),
+            windowBorderWidthDp = (window?.optDouble("borderWidthDp", 0.5) ?: 0.5).toFloat().coerceIn(0f, 4f),
+            windowTitleBarHeightDp = (window?.optInt("titleBarHeightDp", 44) ?: 44).coerceIn(32, 56),
+            windowOpacity = (window?.optDouble("opacity", 0.98) ?: 0.98).toFloat().coerceIn(0.65f, 1.0f),
+            windowBgHex = validHex(window?.optString("background"), "#191C20"),
+            titleBarHex = validHex(window?.optString("titleBar"), "#22252B"),
+            borderHex = validHex(window?.optString("border"), "#3A3D45"),
             fontScale = (tokens?.optDouble("fontScale", 1.0) ?: 1.0).toFloat().coerceIn(0.75f, 1.4f),
-            accentHex = validHex(tokens?.optString("accent"), "#39D353"),
-            secondaryHex = validHex(tokens?.optString("secondary"), "#38BDF8"),
-            dangerHex = validHex(tokens?.optString("danger"), "#F43F5E"),
-            textHex = validHex(tokens?.optString("text"), "#E6EDF3"),
-            mutedHex = validHex(tokens?.optString("muted"), "#94A3B8"),
+            accentHex = validHex(tokens?.optString("accent"), "#A8C7FA"),
+            secondaryHex = validHex(tokens?.optString("secondary"), "#7FCFFF"),
+            dangerHex = validHex(tokens?.optString("danger"), "#F2B8B5"),
+            textHex = validHex(tokens?.optString("text"), "#E2E2E9"),
+            mutedHex = validHex(tokens?.optString("muted"), "#C4C6D0"),
         )
     }
 }

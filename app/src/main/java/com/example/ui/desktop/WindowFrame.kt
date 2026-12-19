@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -44,7 +49,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.shellconfig.ShellConfig
-import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.InterFontFamily
 import kotlin.math.roundToInt
 
 @Composable
@@ -52,6 +57,13 @@ fun FloatingWindowFrame(
     window: DesktopWindow,
     isFocused: Boolean,
     shellConfig: ShellConfig,
+    windowBgColor: Color = shellConfig.windowBgColor,
+    titleBarColor: Color = shellConfig.titleBarColor,
+    accentColor: Color = shellConfig.accentColor,
+    dangerColor: Color = shellConfig.dangerColor,
+    textColor: Color = shellConfig.textColor,
+    mutedColor: Color = shellConfig.mutedColor,
+    borderColor: Color = shellConfig.borderColor,
     canvasWidthPx: Float,
     canvasHeightPx: Float,
     onFocus: () -> Unit,
@@ -65,7 +77,7 @@ fun FloatingWindowFrame(
     val density = LocalDensity.current
     val corner = if (window.isMaximized) 0.dp else shellConfig.windowCornerRadiusDp.dp
     val borderWidth = if (window.isMaximized) 0.dp else shellConfig.windowBorderWidthDp.dp
-    val borderColor = if (isFocused) shellConfig.accentColor.copy(alpha = 0.72f) else shellConfig.borderColor
+    val resolvedBorder = if (isFocused) accentColor.copy(alpha = 0.28f) else borderColor.copy(alpha = 0.35f)
 
     var dragDxPx by remember(window.id, window.xFraction) { mutableFloatStateOf(0f) }
     var dragDyPx by remember(window.id, window.yFraction) { mutableFloatStateOf(0f) }
@@ -81,106 +93,116 @@ fun FloatingWindowFrame(
 
     val widthDp = with(density) { winW.toDp() }
     val heightDp = with(density) { winH.toDp() }
-    val elevation = if (isFocused && !window.isMaximized) 10.dp else 3.dp
+    val elevation = if (isFocused && !window.isMaximized) 12.dp else 4.dp
 
     Surface(
-        color = shellConfig.windowBgColor.copy(alpha = shellConfig.windowOpacity),
+        color = windowBgColor.copy(alpha = shellConfig.windowOpacity),
         shape = RoundedCornerShape(corner),
         shadowElevation = elevation,
+        tonalElevation = if (isFocused) 4.dp else 1.dp,
         modifier = Modifier
             .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
             .width(widthDp)
             .height(heightDp)
-            .border(borderWidth, borderColor, RoundedCornerShape(corner))
+            .border(borderWidth, resolvedBorder, RoundedCornerShape(corner))
             .clickable(onClick = onFocus),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Draggable Window Title Bar (commits onDragEnd for 120Hz smooth dragging)
+                // ChromeOS / Material 3 Draggable Title Bar (drag only on icon+title area so controls never drop taps)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(shellConfig.windowTitleBarHeightDp.dp)
                         .background(
-                            if (isFocused) shellConfig.titleBarColor
-                            else shellConfig.titleBarColor.copy(alpha = 0.78f),
+                            if (isFocused) titleBarColor
+                            else titleBarColor.copy(alpha = 0.72f),
                         )
-                        .pointerInput(window.id, window.isMaximized, canvasWidthPx, canvasHeightPx) {
-                            detectDragGestures(
-                                onDragStart = { onFocus() },
-                                onDrag = { change, dragAmount ->
-                                    if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
-                                        change.consume()
-                                        dragDxPx += dragAmount.x
-                                        dragDyPx += dragAmount.y
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
-                                        val dx = dragDxPx / canvasWidthPx
-                                        val dy = dragDyPx / canvasHeightPx
-                                        dragDxPx = 0f
-                                        dragDyPx = 0f
-                                        onMoveByFraction(dx, dy)
-                                    }
-                                },
-                                onDragCancel = {
-                                    dragDxPx = 0f
-                                    dragDyPx = 0f
-                                },
-                            )
-                        }
-                        .padding(start = 10.dp, end = 4.dp),
+                        .padding(start = 14.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = window.appType.icon(),
-                        contentDescription = null,
-                        tint = if (isFocused) shellConfig.accentColor else shellConfig.mutedColor,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = window.title,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = (13f * shellConfig.fontScale).sp,
-                        color = if (isFocused) shellConfig.textColor else shellConfig.mutedColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pointerInput(window.id, window.isMaximized, canvasWidthPx, canvasHeightPx) {
+                                detectDragGestures(
+                                    onDragStart = { onFocus() },
+                                    onDrag = { change, dragAmount ->
+                                        if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
+                                            change.consume()
+                                            dragDxPx += dragAmount.x
+                                            dragDyPx += dragAmount.y
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
+                                            val dx = dragDxPx / canvasWidthPx
+                                            val dy = dragDyPx / canvasHeightPx
+                                            dragDxPx = 0f
+                                            dragDyPx = 0f
+                                            onMoveByFraction(dx, dy)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        dragDxPx = 0f
+                                        dragDyPx = 0f
+                                    },
+                                )
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = window.appType.icon(),
+                            contentDescription = null,
+                            tint = if (isFocused) accentColor else mutedColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = window.title,
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = (14f * shellConfig.fontScale).sp,
+                            color = if (isFocused) textColor else mutedColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         WindowControlBtn(
                             icon = Icons.Outlined.Remove,
                             contentDescription = "Minimize ${window.title}",
-                            tint = shellConfig.mutedColor,
+                            tint = mutedColor,
+                            bgColor = Color.Transparent,
                             testTag = "win_min_${window.appType.id}",
                             onClick = onMinimize,
                         )
                         WindowControlBtn(
                             icon = if (window.isMaximized) Icons.Outlined.FilterNone else Icons.Outlined.CropSquare,
                             contentDescription = if (window.isMaximized) "Restore ${window.title}" else "Maximize ${window.title}",
-                            tint = shellConfig.mutedColor,
+                            tint = mutedColor,
+                            bgColor = Color.Transparent,
                             testTag = "win_max_${window.appType.id}",
                             onClick = onToggleMaximize,
                         )
                         WindowControlBtn(
                             icon = Icons.Outlined.Close,
                             contentDescription = "Close ${window.title}",
-                            tint = shellConfig.dangerColor,
+                            tint = if (isFocused) MaterialTheme.colorScheme.onErrorContainer else dangerColor,
+                            bgColor = if (isFocused) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f) else Color.Transparent,
                             testTag = "win_close_${window.appType.id}",
                             onClick = onClose,
                         )
                     }
                 }
-                HorizontalDivider(color = shellConfig.borderColor.copy(alpha = 0.7f))
+                HorizontalDivider(color = borderColor.copy(alpha = 0.35f))
 
-                // Window Body Content
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -190,7 +212,6 @@ fun FloatingWindowFrame(
                 }
             }
 
-            // Bottom-Right Resize Grip (only when floating)
             if (!window.isMaximized) {
                 Box(
                     modifier = Modifier
@@ -226,8 +247,8 @@ fun FloatingWindowFrame(
                     Icon(
                         imageVector = Icons.Outlined.OpenInFull,
                         contentDescription = "Resize window",
-                        tint = shellConfig.mutedColor.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(4.dp).size(12.dp),
+                        tint = mutedColor.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(5.dp).size(12.dp),
                     )
                 }
             }
@@ -237,25 +258,34 @@ fun FloatingWindowFrame(
 
 @Composable
 private fun WindowControlBtn(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
+    bgColor: Color,
     testTag: String,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .size(40.dp)
+            .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(16.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(bgColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }

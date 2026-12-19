@@ -59,8 +59,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -85,7 +90,10 @@ import com.example.data.local.UserPreferences
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.TerminalPalette
 import com.example.ui.theme.terminalPaletteById
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TerminalScreen(
     sessions: List<TerminalSession>,
@@ -96,16 +104,37 @@ fun TerminalScreen(
     onCloseTab: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onToast: (String) -> Unit,
+    externalInputText: String? = null,
+    onExternalInputTextChange: ((String) -> Unit)? = null,
+    androidKeyboardEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val inputFocusRequester = remember { FocusRequester() }
     val palette = remember(preferences.terminalPaletteId) {
         terminalPaletteById(preferences.terminalPaletteId)
     }
     val activeSession = sessions.firstOrNull { it.id == activeSessionId } ?: sessions.firstOrNull()
     val sessionState = activeSession?.state?.collectAsStateWithLifecycle()?.value
 
-    var inputText by rememberSaveable { mutableStateOf("") }
+    var localInputText by rememberSaveable { mutableStateOf("") }
+    val inputText = externalInputText ?: localInputText
+    fun setInputText(value: String) {
+        if (onExternalInputTextChange != null) onExternalInputTextChange(value)
+        else localInputText = value
+    }
+
+    LaunchedEffect(androidKeyboardEnabled) {
+        if (androidKeyboardEnabled) {
+            delay(80L)
+            runCatching { inputFocusRequester.requestFocus() }
+            keyboardController?.show()
+        } else {
+            keyboardController?.hide()
+        }
+    }
+
     var ctrlArmed by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -120,7 +149,7 @@ fun TerminalScreen(
     fun submitInput() {
         val session = activeSession ?: return
         val cmd = inputText
-        inputText = ""
+        setInputText("")
         if (ctrlArmed && cmd.length == 1) {
             session.sendControlChar(cmd.first())
             ctrlArmed = false
@@ -389,7 +418,7 @@ fun TerminalScreen(
                     palette = palette,
                     testTag = "key_tab",
                     onClick = {
-                        activeSession?.let { inputText = it.tabComplete(inputText) }
+                        activeSession?.let { setInputText(it.tabComplete(inputText)) }
                     },
                 )
                 ExtraKeyChip(
@@ -414,7 +443,7 @@ fun TerminalScreen(
                     palette = palette,
                     testTag = "key_up",
                     onClick = {
-                        activeSession?.navigateHistoryUp()?.let { inputText = it }
+                        activeSession?.navigateHistoryUp()?.let { setInputText(it) }
                     },
                 )
                 ExtraKeyChip(
@@ -422,7 +451,7 @@ fun TerminalScreen(
                     palette = palette,
                     testTag = "key_down",
                     onClick = {
-                        activeSession?.let { inputText = it.navigateHistoryDown() }
+                        activeSession?.let { setInputText(it.navigateHistoryDown()) }
                     },
                 )
                 listOf("/", "-", "|", "~", "$", "*", "&", ">").forEach { symbol ->
@@ -430,7 +459,7 @@ fun TerminalScreen(
                         label = symbol,
                         palette = palette,
                         testTag = "key_sym_${symbol.hashCode()}",
-                        onClick = { inputText += symbol },
+                        onClick = { setInputText(inputText + symbol) },
                     )
                 }
                 ExtraKeyChip(
@@ -476,28 +505,36 @@ fun TerminalScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                BasicTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = preferences.terminalFontSizeSp.sp,
-                        color = palette.foreground,
-                    ),
-                    cursorBrush = SolidColor(palette.promptSymbol),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Send,
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { submitInput() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp)
-                        .testTag("terminal_command_input"),
-                )
+                InterceptPlatformTextInput(
+                    interceptor = { request, nextHandler ->
+                        if (androidKeyboardEnabled) nextHandler.startInputMethod(request)
+                        else awaitCancellation()
+                    },
+                ) {
+                    BasicTextField(
+                        value = inputText,
+                        onValueChange = { setInputText(it) },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = preferences.terminalFontSizeSp.sp,
+                            color = palette.foreground,
+                        ),
+                        cursorBrush = SolidColor(palette.promptSymbol),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Send,
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { submitInput() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(inputFocusRequester)
+                            .padding(vertical = 10.dp)
+                            .testTag("terminal_command_input"),
+                    )
+                }
             }
             IconButton(
                 onClick = { submitInput() },

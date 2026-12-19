@@ -5,9 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -44,11 +47,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,16 +63,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,9 +89,10 @@ import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.KernelScreen
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.TerminalScreen
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.viewmodel.LinCoreViewModel
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,11 +108,14 @@ fun DesktopShell(
     val shellConfig by viewModel.shellConfig.collectAsStateWithLifecycle()
     val windows by viewModel.windows.collectAsStateWithLifecycle()
     val activeWorkspace by viewModel.activeWorkspace.collectAsStateWithLifecycle()
+    val workspaceCount by viewModel.workspaceCount.collectAsStateWithLifecycle()
     val focusedWindowId by viewModel.focusedWindowId.collectAsStateWithLifecycle()
     val launcherOpen by viewModel.launcherOpen.collectAsStateWithLifecycle()
     val powerMenuOpen by viewModel.powerMenuOpen.collectAsStateWithLifecycle()
     val settingsOpen by viewModel.settingsOpen.collectAsStateWithLifecycle()
     val pcKeyboardState by viewModel.pcKeyboardState.collectAsStateWithLifecycle()
+    val androidKeyboardEnabled by viewModel.androidKeyboardEnabled.collectAsStateWithLifecycle()
+    val terminalInputText by viewModel.terminalInputText.collectAsStateWithLifecycle()
     val kernelSnapshot by viewModel.kernelSnapshot.collectAsStateWithLifecycle()
     val powerTelemetry by viewModel.powerTelemetry.collectAsStateWithLifecycle()
     val rootReport by viewModel.rootReport.collectAsStateWithLifecycle()
@@ -150,10 +162,18 @@ fun DesktopShell(
         return
     }
 
-    BackHandler(enabled = launcherOpen || pcKeyboardState.visible) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(androidKeyboardEnabled) {
+        if (!androidKeyboardEnabled) {
+            keyboardController?.hide()
+        }
+    }
+
+    BackHandler(enabled = launcherOpen || pcKeyboardState.visible || androidKeyboardEnabled) {
         when {
             launcherOpen -> viewModel.toggleLauncher()
             pcKeyboardState.visible -> viewModel.hidePcKeyboard()
+            androidKeyboardEnabled -> viewModel.disableAndroidKeyboard()
         }
     }
 
@@ -165,10 +185,27 @@ fun DesktopShell(
         windows.firstOrNull { it.id == focusedWindowId }?.title ?: "Desktop"
     }
 
+    // Bind default Material preset to live Android 12+ Material You dynamic color scheme;
+    // honor explicit custom hex tokens when the user edits shell.json or picks Classic Light.
+    val scheme = MaterialTheme.colorScheme
+    val useDynamicM3 = shellConfig.presetId == "workstation"
+    val effectiveShellBg = if (useDynamicM3) scheme.background else shellConfig.bgColor
+    val effectivePanelBg = if (useDynamicM3) scheme.surfaceContainer else shellConfig.panelBgColor
+    val effectiveWindowBg = if (useDynamicM3) scheme.surfaceContainerLow else shellConfig.windowBgColor
+    val effectiveTitleBarBg = if (useDynamicM3) scheme.surfaceContainer else shellConfig.titleBarColor
+    val effectiveAccent = if (useDynamicM3) scheme.primary else shellConfig.accentColor
+    val effectiveAccentContainer = if (useDynamicM3) scheme.primaryContainer else shellConfig.accentColor.copy(alpha = 0.2f)
+    val effectiveOnAccentContainer = if (useDynamicM3) scheme.onPrimaryContainer else shellConfig.accentColor
+    val effectiveSecondary = if (useDynamicM3) scheme.secondary else shellConfig.secondaryColor
+    val effectiveDanger = if (useDynamicM3) scheme.error else shellConfig.dangerColor
+    val effectiveText = if (useDynamicM3) scheme.onSurface else shellConfig.textColor
+    val effectiveMuted = if (useDynamicM3) scheme.onSurfaceVariant else shellConfig.mutedColor
+    val effectiveBorder = if (useDynamicM3) scheme.outlineVariant else shellConfig.borderColor
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(shellConfig.bgColor)
+            .background(effectiveShellBg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding(),
     ) {
@@ -176,18 +213,30 @@ fun DesktopShell(
             if (panelAtTop) {
                 DesktopPanel(
                     shellConfig = shellConfig,
+                    panelBg = effectivePanelBg,
+                    windowBg = effectiveWindowBg,
+                    accent = effectiveAccent,
+                    accentContainer = effectiveAccentContainer,
+                    onAccentContainer = effectiveOnAccentContainer,
+                    secondary = effectiveSecondary,
+                    danger = effectiveDanger,
+                    textColor = effectiveText,
+                    mutedColor = effectiveMuted,
                     windows = windows.filter { it.workspace == activeWorkspace },
                     focusedWindowId = focusedWindowId,
                     activeWorkspace = activeWorkspace,
+                    workspaceCount = workspaceCount,
                     isRootActive = rootReport?.status == RootStatus.ROOT_ACTIVE,
                     ramPercent = (kernelSnapshot.memUsedFraction * 100).toInt(),
-                    powerBadge = if (powerTelemetry.thermalGuardActive) "COOL" else powerTelemetry.selectedMode.shortLabel,
+                    powerBadge = if (powerTelemetry.thermalGuardActive) "Cool" else powerTelemetry.selectedMode.shortLabel,
                     powerHot = powerTelemetry.thermalGuardActive,
                     clockText = clockText,
-                    pcKeyboardVisible = pcKeyboardState.visible,
+                    pcKeyboardVisible = pcKeyboardState.visible || androidKeyboardEnabled,
                     onToggleLauncher = viewModel::toggleLauncher,
                     onSelectWindow = viewModel::focusWindow,
                     onSelectWorkspace = viewModel::switchWorkspace,
+                    onAddWorkspace = viewModel::addWorkspace,
+                    onRemoveWorkspace = viewModel::removeWorkspace,
                     onOpenPowerMonitor = { viewModel.openApp(DesktopAppType.MONITOR) },
                     onToggleKeyboard = viewModel::togglePcKeyboard,
                     onOpenPower = { viewModel.setPowerMenuOpen(true) },
@@ -200,7 +249,6 @@ fun DesktopShell(
                 val canvasWidthPx = with(density) { maxWidth.toPx() }
                 val canvasHeightPx = with(density) { maxHeight.toPx() }
 
-                // Generated Dark Workstation Wallpaper
                 Image(
                     painter = painterResource(R.drawable.wallpaper_lincore_desktop_1797644291916),
                     contentDescription = null,
@@ -210,59 +258,67 @@ fun DesktopShell(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(shellConfig.bgColor.copy(alpha = shellConfig.wallpaperDimAlpha)),
+                        .background(effectiveShellBg.copy(alpha = shellConfig.wallpaperDimAlpha)),
                 )
 
-                // Desktop Icons Grid
+                // Desktop Icons Grid (Material 3 tonal squircles)
                 if (shellConfig.showDesktopIcons) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(shellConfig.desktopGridColumns),
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(DesktopAppType.entries) { app ->
                             Column(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                                     .clickable { viewModel.openApp(app) }
                                     .padding(vertical = 10.dp, horizontal = 6.dp)
                                     .testTag("desktop_icon_${app.id}"),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(shellConfig.windowBgColor.copy(alpha = 0.85f))
-                                        .border(1.dp, shellConfig.borderColor, RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center,
+                                Surface(
+                                    color = effectivePanelBg.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(18.dp),
+                                    shadowElevation = 3.dp,
+                                    tonalElevation = 4.dp,
+                                    modifier = Modifier.size(54.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = app.icon(),
-                                        contentDescription = app.label,
-                                        tint = shellConfig.accentColor,
-                                        modifier = Modifier.size(24.dp),
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = app.icon(),
+                                            contentDescription = app.label,
+                                            tint = effectiveAccent,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = effectiveShellBg.copy(alpha = 0.56f),
+                                    shape = CircleShape,
+                                ) {
+                                    Text(
+                                        text = app.shortLabel,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.5.sp,
+                                        color = effectiveText,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
                                     )
                                 }
-                                Text(
-                                    text = app.shortLabel,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    color = shellConfig.textColor,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }
                 }
 
-                // Live Figma-Designed Custom Layers Overlay (interactive on real desktop!)
+                // Live Figma-Designed Custom Layers Overlay
                 if (designDocument.showLiveOnDesktop) {
                     designDocument.layers.filter { it.visible }.forEach { layer ->
                         val lxPx = (layer.x * canvasWidthPx).toInt()
@@ -277,50 +333,63 @@ fun DesktopShell(
                             scaleFactor = 1f,
                             onClick = { viewModel.triggerDesignAction(layer) },
                             modifier = Modifier
-                                .offset { androidx.compose.ui.unit.IntOffset(lxPx, lyPx) }
+                                .offset { IntOffset(lxPx, lyPx) }
                                 .size(width = lwDp, height = lhDp),
                         )
                     }
                 }
 
-                // Floating Dock (optional via shell.json)
+                // Floating Material 3 Expressive Pill Dock
                 if (shellConfig.showDock) {
-                    Row(
+                    Surface(
+                        color = effectivePanelBg.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(28.dp),
+                        shadowElevation = 8.dp,
+                        tonalElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(shellConfig.panelBgColor.copy(alpha = 0.90f))
-                            .border(1.dp, shellConfig.borderColor, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(bottom = 12.dp),
                     ) {
-                        val pinned = listOf(
-                            DesktopAppType.FILES,
-                            DesktopAppType.BROWSER,
-                            DesktopAppType.TERMINAL,
-                            DesktopAppType.EDITOR,
-                            DesktopAppType.UI_STUDIO,
-                            DesktopAppType.DISTROS,
-                        )
-                        pinned.forEach { app ->
-                            val isOpen = windows.any { it.appType == app && it.workspace == activeWorkspace }
-                            Column(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (isOpen) shellConfig.accentColor.copy(alpha = 0.16f)
-                                        else androidx.compose.ui.graphics.Color.Transparent,
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val pinned = listOf(
+                                DesktopAppType.FILES,
+                                DesktopAppType.BROWSER,
+                                DesktopAppType.TERMINAL,
+                                DesktopAppType.EDITOR,
+                                DesktopAppType.UI_STUDIO,
+                                DesktopAppType.DISTROS,
+                            )
+                            pinned.forEach { app ->
+                                val isOpen = windows.any { it.appType == app && it.workspace == activeWorkspace }
+                                Column(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isOpen) effectiveAccentContainer else Color.Transparent)
+                                        .clickable { viewModel.openApp(app) },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        app.icon(),
+                                        contentDescription = app.label,
+                                        tint = if (isOpen) effectiveOnAccentContainer else effectiveText,
+                                        modifier = Modifier.size(21.dp),
                                     )
-                                    .clickable { viewModel.openApp(app) },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(app.icon(), contentDescription = app.label, tint = if (isOpen) shellConfig.accentColor else shellConfig.textColor, modifier = Modifier.size(20.dp))
-                                if (isOpen) {
-                                    Spacer(Modifier.height(2.dp))
-                                    Box(Modifier.size(4.dp).clip(CircleShape).background(shellConfig.accentColor))
+                                    if (isOpen) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Box(
+                                            Modifier
+                                                .width(12.dp)
+                                                .height(3.dp)
+                                                .clip(CircleShape)
+                                                .background(effectiveOnAccentContainer),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -334,6 +403,13 @@ fun DesktopShell(
                         window = win,
                         isFocused = isFocused,
                         shellConfig = shellConfig,
+                        windowBgColor = effectiveWindowBg,
+                        titleBarColor = effectiveTitleBarBg,
+                        accentColor = effectiveAccent,
+                        dangerColor = effectiveDanger,
+                        textColor = effectiveText,
+                        mutedColor = effectiveMuted,
+                        borderColor = effectiveBorder,
                         canvasWidthPx = canvasWidthPx,
                         canvasHeightPx = canvasHeightPx,
                         onFocus = { viewModel.focusWindow(win.id) },
@@ -353,6 +429,9 @@ fun DesktopShell(
                                 onCloseTab = viewModel::closeTab,
                                 onOpenSettings = { viewModel.setSettingsOpen(true) },
                                 onToast = viewModel::showToast,
+                                externalInputText = terminalInputText,
+                                onExternalInputTextChange = viewModel::updateTerminalInputText,
+                                androidKeyboardEnabled = androidKeyboardEnabled,
                             )
                             DesktopAppType.FILES -> FilesScreen(
                                 state = fileBrowserState,
@@ -376,6 +455,7 @@ fun DesktopShell(
                                 fileName = fileBrowserState.openFile?.name ?: "scratch.sh",
                                 content = fileBrowserState.editorContent,
                                 isDirty = fileBrowserState.isEditorDirty,
+                                androidKeyboardEnabled = androidKeyboardEnabled,
                                 onContentChange = viewModel::updateEditorContent,
                                 onSave = viewModel::saveEditorFile,
                                 onRun = {
@@ -397,6 +477,7 @@ fun DesktopShell(
                                 onToggleDesktopMode = viewModel::toggleBrowserDesktopMode,
                                 onDownloadFile = viewModel::startBrowserDownload,
                                 onCancelDownload = { viewModel.downloadPipeline.cancel() },
+                                onResumeDownload = viewModel::resumeBrowserDownload,
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onOpenDownloadsFolder = viewModel::openDownloadsFolder,
                             )
@@ -475,83 +556,112 @@ fun DesktopShell(
                     }
                 }
 
-                // App Launcher Overlay
+                // Material 3 Elevated App Launcher Card
                 androidx.compose.animation.AnimatedVisibility(
                     visible = launcherOpen,
                     enter = fadeIn(),
                     exit = fadeOut(),
-                    modifier = Modifier.align(if (panelAtTop) Alignment.TopStart else Alignment.BottomStart).padding(10.dp),
+                    modifier = Modifier
+                        .align(if (panelAtTop) Alignment.TopStart else Alignment.BottomStart)
+                        .padding(12.dp),
                 ) {
                     Surface(
-                        color = shellConfig.panelBgColor.copy(alpha = 0.96f),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .width(280.dp)
-                            .border(1.dp, shellConfig.borderColor, RoundedCornerShape(14.dp)),
+                        color = effectivePanelBg,
+                        shape = RoundedCornerShape(28.dp),
+                        shadowElevation = 10.dp,
+                        tonalElevation = 6.dp,
+                        modifier = Modifier.width(288.dp),
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Text(
-                                text = "Applications",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = shellConfig.accentColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                text = "Apps",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = effectiveText,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
-                            HorizontalDivider(color = shellConfig.borderColor)
                             DesktopAppType.entries.forEach { app ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(CircleShape)
                                         .clickable { viewModel.openApp(app) }
-                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(app.icon(), null, tint = shellConfig.accentColor, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(app.label, color = shellConfig.textColor, style = MaterialTheme.typography.bodyMedium)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(effectiveAccentContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            app.icon(),
+                                            contentDescription = null,
+                                            tint = effectiveOnAccentContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        app.label,
+                                        color = effectiveText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
                                 }
                             }
-                            HorizontalDivider(color = shellConfig.borderColor)
+                            HorizontalDivider(
+                                color = effectiveBorder.copy(alpha = 0.55f),
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                TextButton(onClick = { viewModel.toggleLauncher(); viewModel.setSettingsOpen(true) }) {
-                                    Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                FilledTonalButton(
+                                    onClick = { viewModel.toggleLauncher(); viewModel.setSettingsOpen(true) },
+                                ) {
+                                    Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text("Settings")
                                 }
-                                TextButton(onClick = { viewModel.toggleLauncher(); viewModel.setPowerMenuOpen(true) }) {
-                                    Icon(Icons.Outlined.PowerSettingsNew, null, tint = shellConfig.dangerColor, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Power", color = shellConfig.dangerColor)
+                                TextButton(
+                                    onClick = { viewModel.toggleLauncher(); viewModel.setPowerMenuOpen(true) },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = effectiveDanger),
+                                ) {
+                                    Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Power")
                                 }
                             }
                         }
                     }
                 }
 
-                // Inline Toast Notification
+                // Material 3 Snackbar / Toast Pill
                 toastMessage?.let { msg ->
                     LaunchedEffect(msg) {
                         delay(2600L)
                         viewModel.consumeToast()
                     }
                     Surface(
-                        color = shellConfig.titleBarColor,
-                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.inverseSurface,
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        shadowElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 12.dp)
-                            .border(1.dp, shellConfig.accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                            .padding(top = 14.dp, start = 20.dp, end = 20.dp),
                     ) {
                         Text(
                             text = msg,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = shellConfig.textColor,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                         )
                     }
                 }
@@ -560,25 +670,36 @@ fun DesktopShell(
             if (!panelAtTop) {
                 DesktopPanel(
                     shellConfig = shellConfig,
+                    panelBg = effectivePanelBg,
+                    windowBg = effectiveWindowBg,
+                    accent = effectiveAccent,
+                    accentContainer = effectiveAccentContainer,
+                    onAccentContainer = effectiveOnAccentContainer,
+                    secondary = effectiveSecondary,
+                    danger = effectiveDanger,
+                    textColor = effectiveText,
+                    mutedColor = effectiveMuted,
                     windows = windows.filter { it.workspace == activeWorkspace },
                     focusedWindowId = focusedWindowId,
                     activeWorkspace = activeWorkspace,
+                    workspaceCount = workspaceCount,
                     isRootActive = rootReport?.status == RootStatus.ROOT_ACTIVE,
                     ramPercent = (kernelSnapshot.memUsedFraction * 100).toInt(),
-                    powerBadge = if (powerTelemetry.thermalGuardActive) "COOL" else powerTelemetry.selectedMode.shortLabel,
+                    powerBadge = if (powerTelemetry.thermalGuardActive) "Cool" else powerTelemetry.selectedMode.shortLabel,
                     powerHot = powerTelemetry.thermalGuardActive,
                     clockText = clockText,
-                    pcKeyboardVisible = pcKeyboardState.visible,
+                    pcKeyboardVisible = pcKeyboardState.visible || androidKeyboardEnabled,
                     onToggleLauncher = viewModel::toggleLauncher,
                     onSelectWindow = viewModel::focusWindow,
                     onSelectWorkspace = viewModel::switchWorkspace,
+                    onAddWorkspace = viewModel::addWorkspace,
+                    onRemoveWorkspace = viewModel::removeWorkspace,
                     onOpenPowerMonitor = { viewModel.openApp(DesktopAppType.MONITOR) },
                     onToggleKeyboard = viewModel::togglePcKeyboard,
                     onOpenPower = { viewModel.setPowerMenuOpen(true) },
                 )
             }
 
-            // Full Tactile On-Screen PC Hardware Keyboard Overlay
             PcKeyboardOverlay(
                 state = pcKeyboardState,
                 shellConfig = shellConfig,
@@ -591,17 +712,26 @@ fun DesktopShell(
                 onToggleSuper = viewModel::togglePcSuper,
                 onKey = viewModel::handlePcKeyEvent,
                 onHide = viewModel::hidePcKeyboard,
+                onSwitchToAndroidKeyboard = viewModel::enableAndroidKeyboardAndHidePc,
             )
         }
     }
 
-    // Power Menu (Save & Power Off -> Zero Background!)
+    // Material 3 Power Dialog (Save & Power Off -> Zero Background!)
     if (powerMenuOpen) {
         AlertDialog(
             onDismissRequest = { viewModel.setPowerMenuOpen(false) },
+            shape = RoundedCornerShape(28.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.PowerSettingsNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
             title = { Text("LinCore Power") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "Save & Power Off saves all open windows, drafts, tabs, and terminal state to local storage, safely unmounts rooted chroot, stops all background processes, and removes LinCore from Recents.",
                         style = MaterialTheme.typography.bodySmall,
@@ -609,16 +739,21 @@ fun DesktopShell(
                     )
                     Button(
                         onClick = { viewModel.powerOff(onPowerOffRemoveTask) },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.fillMaxWidth().testTag("power_off_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("power_off_button"),
                     ) {
                         Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Save & Power Off")
                     }
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = { viewModel.restartDesktop() },
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
                         Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -654,12 +789,23 @@ fun DesktopShell(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DesktopPanel(
     shellConfig: ShellConfig,
+    panelBg: Color,
+    windowBg: Color,
+    accent: Color,
+    accentContainer: Color,
+    onAccentContainer: Color,
+    secondary: Color,
+    danger: Color,
+    textColor: Color,
+    mutedColor: Color,
     windows: List<DesktopWindow>,
     focusedWindowId: String?,
     activeWorkspace: Int,
+    workspaceCount: Int,
     isRootActive: Boolean,
     ramPercent: Int,
     powerBadge: String,
@@ -669,188 +815,228 @@ private fun DesktopPanel(
     onToggleLauncher: () -> Unit,
     onSelectWindow: (String) -> Unit,
     onSelectWorkspace: (Int) -> Unit,
+    onAddWorkspace: () -> Unit,
+    onRemoveWorkspace: (Int) -> Unit,
     onOpenPowerMonitor: () -> Unit,
     onToggleKeyboard: () -> Unit,
     onOpenPower: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(shellConfig.panelHeightDp.dp)
-            .background(shellConfig.panelBgColor)
-            .border(0.5.dp, shellConfig.borderColor)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        color = panelBg,
+        shadowElevation = 2.dp,
+        tonalElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        IconButton(onClick = onToggleLauncher, modifier = Modifier.size(36.dp).testTag("panel_launcher_button")) {
-            Icon(Icons.Outlined.Apps, contentDescription = "Applications", tint = shellConfig.accentColor, modifier = Modifier.size(20.dp))
-        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(shellConfig.panelHeightDp.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onToggleLauncher,
+                modifier = Modifier.size(40.dp).testTag("panel_launcher_button"),
+            ) {
+                Icon(
+                    Icons.Outlined.Apps,
+                    contentDescription = "Applications",
+                    tint = accent,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
 
-        // Workspaces 1–4
-        if (shellConfig.showWorkspaces) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                (1..4).forEach { ws ->
-                    val active = ws == activeWorkspace
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(if (active) shellConfig.accentColor.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent)
-                            .border(
-                                1.dp,
-                                if (active) shellConfig.accentColor else shellConfig.borderColor.copy(alpha = 0.5f),
-                                RoundedCornerShape(5.dp),
+            // Workspaces (starts with 1, tap '+' to add up to 8, long-press to remove)
+            if (shellConfig.showWorkspaces) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    (1..workspaceCount).forEach { ws ->
+                        val active = ws == activeWorkspace
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (active) accentContainer else Color.Transparent)
+                                .combinedClickable(
+                                    onClick = { onSelectWorkspace(ws) },
+                                    onLongClick = { if (workspaceCount > 1) onRemoveWorkspace(ws) },
+                                )
+                                .testTag("panel_workspace_$ws"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = ws.toString(),
+                                fontFamily = InterFontFamily,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.sp,
+                                color = if (active) onAccentContainer else mutedColor,
                             )
-                            .clickable { onSelectWorkspace(ws) },
-                        contentAlignment = Alignment.Center,
+                        }
+                    }
+                    if (workspaceCount < 8) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(windowBg.copy(alpha = 0.85f))
+                                .clickable(onClick = onAddWorkspace)
+                                .testTag("panel_add_workspace_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = "Add workspace",
+                                tint = mutedColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+
+            // Running window chips
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                windows.forEach { w ->
+                    val focused = w.id == focusedWindowId && !w.isMinimized
+                    Surface(
+                        color = if (focused) accentContainer else windowBg.copy(alpha = 0.85f),
+                        shape = CircleShape,
+                        modifier = Modifier.clickable { onSelectWindow(w.id) },
                     ) {
                         Text(
-                            text = ws.toString(),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = if (active) shellConfig.accentColor else shellConfig.mutedColor,
+                            text = w.title.take(10),
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            color = if (focused) onAccentContainer else mutedColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                 }
             }
-            Spacer(Modifier.width(6.dp))
-        }
 
-        // Running window pills
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            windows.forEach { w ->
-                val focused = w.id == focusedWindowId && !w.isMinimized
+            Spacer(Modifier.width(4.dp))
+
+            // Material 3 Power Mode Status Pill
+            Surface(
+                color = if (powerHot) MaterialTheme.colorScheme.errorContainer else accentContainer,
+                shape = CircleShape,
+                modifier = Modifier
+                    .clickable(onClick = onOpenPowerMonitor)
+                    .testTag("panel_power_mode_pill"),
+            ) {
+                Text(
+                    text = powerBadge,
+                    fontFamily = InterFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (powerHot) MaterialTheme.colorScheme.onErrorContainer else onAccentContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+
+            if (shellConfig.showRamTray) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (focused) shellConfig.accentColor.copy(alpha = 0.18f)
-                            else shellConfig.windowBgColor.copy(alpha = 0.65f),
-                        )
-                        .border(
-                            1.dp,
-                            if (focused) shellConfig.accentColor.copy(alpha = 0.6f)
-                            else shellConfig.borderColor,
-                            RoundedCornerShape(6.dp),
-                        )
-                        .clickable { onSelectWindow(w.id) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = w.title.take(10),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = if (focused) shellConfig.accentColor else shellConfig.mutedColor,
-                        maxLines = 1,
-                    )
-                }
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isRootActive) accent else secondary),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "${ramPercent}%",
+                    fontFamily = InterFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = mutedColor,
+                )
+                Spacer(Modifier.width(6.dp))
             }
-        }
 
-        // System tray: Power pill + Root dot + RAM + Clock + PC Keyboard + Power
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
-                .background(
-                    if (powerHot) shellConfig.dangerColor.copy(alpha = 0.22f)
-                    else shellConfig.accentColor.copy(alpha = 0.14f),
-                )
-                .border(
-                    0.5.dp,
-                    if (powerHot) shellConfig.dangerColor.copy(alpha = 0.6f)
-                    else shellConfig.accentColor.copy(alpha = 0.4f),
-                    RoundedCornerShape(5.dp),
-                )
-                .clickable(onClick = onOpenPowerMonitor)
-                .padding(horizontal = 5.dp, vertical = 2.dp)
-                .testTag("panel_power_mode_pill"),
-        ) {
             Text(
-                text = powerBadge,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (powerHot) shellConfig.dangerColor else shellConfig.accentColor,
+                text = clockText,
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = textColor,
             )
-        }
-        Spacer(Modifier.width(5.dp))
-        if (shellConfig.showRamTray) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (isRootActive) shellConfig.accentColor else shellConfig.secondaryColor),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = "${ramPercent}%",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
-                color = shellConfig.mutedColor,
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = clockText,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 10.5.sp,
-            color = shellConfig.textColor,
-        )
-        IconButton(onClick = onToggleKeyboard, modifier = Modifier.size(34.dp).testTag("panel_keyboard_toggle")) {
-            Icon(
-                imageVector = Icons.Outlined.Keyboard,
-                contentDescription = "Toggle PC keyboard",
-                tint = if (pcKeyboardVisible) shellConfig.accentColor else shellConfig.mutedColor,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        IconButton(onClick = onOpenPower, modifier = Modifier.size(34.dp).testTag("panel_power_button")) {
-            Icon(
-                imageVector = Icons.Outlined.PowerSettingsNew,
-                contentDescription = "Power menu",
-                tint = shellConfig.dangerColor,
-                modifier = Modifier.size(17.dp),
-            )
+
+            IconButton(
+                onClick = onToggleKeyboard,
+                modifier = Modifier.size(36.dp).testTag("panel_keyboard_toggle"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Keyboard,
+                    contentDescription = "Toggle PC keyboard",
+                    tint = if (pcKeyboardVisible) accent else mutedColor,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            IconButton(
+                onClick = onOpenPower,
+                modifier = Modifier.size(36.dp).testTag("panel_power_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PowerSettingsNew,
+                    contentDescription = "Power menu",
+                    tint = danger,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun StandaloneEditorWindow(
     fileName: String,
     content: String,
     isDirty: Boolean,
+    androidKeyboardEnabled: Boolean,
     onContentChange: (String) -> Unit,
     onSave: () -> Unit,
     onRun: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (isDirty) "$fileName * (auto-saved draft)" else fileName,
-                fontFamily = JetBrainsMonoFontFamily,
-                style = MaterialTheme.typography.labelSmall,
+                text = if (isDirty) "$fileName • Unsaved draft" else fileName,
+                style = MaterialTheme.typography.labelMedium,
                 color = if (isDirty) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onRun) { Text("Run") }
-            IconButton(onClick = onSave, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Save, contentDescription = "Save", modifier = Modifier.size(17.dp))
+            FilledTonalButton(
+                onClick = onRun,
+                modifier = Modifier.height(34.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+            ) {
+                Text("Run", fontSize = 12.sp)
+            }
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Outlined.Save, contentDescription = "Save", modifier = Modifier.size(18.dp))
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         val lines = remember(content) { content.count { it == '\n' } + 1 }
         Row(
             modifier = Modifier
@@ -870,18 +1056,25 @@ private fun StandaloneEditorWindow(
                     )
                 }
             }
-            BasicTextField(
-                value = content,
-                onValueChange = onContentChange,
-                textStyle = TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.5.sp,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f).padding(end = 10.dp),
-            )
+            InterceptPlatformTextInput(
+                interceptor = { request, nextHandler ->
+                    if (androidKeyboardEnabled) nextHandler.startInputMethod(request)
+                    else awaitCancellation()
+                },
+            ) {
+                BasicTextField(
+                    value = content,
+                    onValueChange = onContentChange,
+                    textStyle = TextStyle(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.5.sp,
+                        lineHeight = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                )
+            }
         }
     }
 }

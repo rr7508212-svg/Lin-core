@@ -35,6 +35,7 @@ data class SavedTerminalTab(
 data class DesktopSessionSnapshot(
     val setupComplete: Boolean = false,
     val activeWorkspace: Int = 1,
+    val workspaceCount: Int = 1,
     val activeWindowId: String? = null,
     val windows: List<SavedWindowRecord> = emptyList(),
     val browserTabs: List<SavedBrowserTab> = listOf(
@@ -74,7 +75,7 @@ object SessionPersistence {
                         id = o.getString("id"),
                         appType = o.getString("appType"),
                         title = o.getString("title"),
-                        workspace = o.optInt("workspace", 1).coerceIn(1, 4),
+                        workspace = o.optInt("workspace", 1).coerceIn(1, 8),
                         xFraction = o.optDouble("x", 0.04).toFloat(),
                         yFraction = o.optDouble("y", 0.04).toFloat(),
                         widthFraction = o.optDouble("w", 0.92).toFloat(),
@@ -120,9 +121,14 @@ object SessionPersistence {
                 rootSteps.add(rArr.getString(i))
             }
 
+            val maxWinWs = windows.maxOfOrNull { it.workspace } ?: 1
+            val savedActiveWs = root.optInt("activeWorkspace", 1).coerceIn(1, 8)
+            val savedWsCount = maxOf(root.optInt("workspaceCount", 1), maxWinWs, savedActiveWs).coerceIn(1, 8)
+
             DesktopSessionSnapshot(
                 setupComplete = root.optBoolean("setupComplete", false),
-                activeWorkspace = root.optInt("activeWorkspace", 1).coerceIn(1, 4),
+                activeWorkspace = savedActiveWs,
+                workspaceCount = savedWsCount,
                 activeWindowId = root.optString("activeWindowId").takeIf { it.isNotBlank() },
                 windows = windows,
                 browserTabs = bTabs.ifEmpty {
@@ -150,6 +156,7 @@ object SessionPersistence {
         val root = JSONObject().apply {
             put("setupComplete", snapshot.setupComplete)
             put("activeWorkspace", snapshot.activeWorkspace)
+            put("workspaceCount", snapshot.workspaceCount)
             put("activeWindowId", snapshot.activeWindowId.orEmpty())
             put("windows", JSONArray().apply {
                 snapshot.windows.forEach { w ->

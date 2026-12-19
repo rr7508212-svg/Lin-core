@@ -2,13 +2,15 @@ package com.example.ui.desktop
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.os.Build
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,17 +57,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,7 +83,7 @@ import com.example.core.browser.BrowserDownloadState
 import com.example.core.kernel.formatBytes
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.DownloadEntity
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.InterFontFamily
 
 private const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -94,6 +104,7 @@ fun BrowserAppWindow(
     onToggleDesktopMode: () -> Unit,
     onDownloadFile: (url: String, contentDisposition: String?, userAgent: String?) -> Unit,
     onCancelDownload: () -> Unit,
+    onResumeDownload: () -> Unit = {},
     onToggleBookmark: (title: String, url: String) -> Unit,
     onOpenDownloadsFolder: () -> Unit,
     modifier: Modifier = Modifier,
@@ -102,9 +113,13 @@ fun BrowserAppWindow(
     var urlDraft by remember(activeTab?.id, activeTab?.url) { mutableStateOf(activeTab?.url.orEmpty()) }
     var progress by remember { mutableIntStateOf(0) }
     var showDownloadsDrawer by remember { mutableStateOf(false) }
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+    var rendererCrashed by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    val webView = remember {
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val webView = remember(webViewGeneration) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -114,22 +129,57 @@ fun BrowserAppWindow(
             settings.displayZoomControls = false
             settings.setSupportMultipleWindows(false)
             if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+            }
         }
     }
 
-    LaunchedEffect(desktopMode) {
-        webView.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
-        webView.reload()
+    var lastAppliedDesktopMode by remember(webView) { mutableStateOf(desktopMode) }
+    var isWebViewDestroyed by remember(webView) { mutableStateOf(false) }
+
+    fun safelyDestroyWebView(target: WebView) {
+        if (isWebViewDestroyed) return
+        isWebViewDestroyed = true
+        runCatching {
+            target.stopLoading()
+            target.webChromeClient = null
+            target.setDownloadListener(null)
+            (target.parent as? ViewGroup)?.removeView(target)
+            target.destroy()
+        }
     }
 
-    LaunchedEffect(activeTab?.id) {
+    // Only toggle User-Agent and reload when user actually changes desktopMode,
+    // avoiding a race with the initial loadUrl() before the WebView is attached.
+    LaunchedEffect(webView, desktopMode, rendererCrashed) {
+        if (!rendererCrashed && !isWebViewDestroyed && lastAppliedDesktopMode != desktopMode) {
+            lastAppliedDesktopMode = desktopMode
+            runCatching {
+                webView.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
+                webView.reload()
+            }
+        }
+    }
+
+    LaunchedEffect(webView, activeTab?.id, rendererCrashed) {
         val target = activeTab?.url ?: return@LaunchedEffect
-        if (webView.url != target) {
-            webView.loadUrl(target)
+        if (!rendererCrashed && !isWebViewDestroyed && webView.url != target) {
+            runCatching { webView.loadUrl(target) }
         }
     }
 
-    DisposableEffect(webView) {
+    DisposableEffect(webView, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (isWebViewDestroyed) return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> runCatching { webView.onPause() }
+                Lifecycle.Event.ON_RESUME -> runCatching { webView.onResume() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 return false
@@ -142,6 +192,17 @@ fun BrowserAppWindow(
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 activeTab?.id?.let { id -> onUpdateTab(id, view?.title, url, false) }
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                // Handle renderer process crash/termination gracefully instead of crashing LinCore
+                progress = 0
+                activeTab?.id?.let { id -> onUpdateTab(id, null, null, false) }
+                if (view != null) {
+                    safelyDestroyWebView(view)
+                }
+                rendererCrashed = true
+                return true
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -158,7 +219,10 @@ fun BrowserAppWindow(
             onDownloadFile(url, contentDisposition, userAgent)
         }
         onDispose {
-            webView.destroy()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (!isWebViewDestroyed) {
+                safelyDestroyWebView(webView)
+            }
         }
     }
 
@@ -172,65 +236,67 @@ fun BrowserAppWindow(
         }
         urlDraft = resolved
         activeTab?.id?.let { id -> onUpdateTab(id, null, resolved, true) }
-        webView.loadUrl(resolved)
+        if (rendererCrashed || isWebViewDestroyed) {
+            rendererCrashed = false
+            webViewGeneration++
+        } else {
+            runCatching { webView.loadUrl(resolved) }
+        }
     }
 
     val isBookmarked = bookmarks.any { it.url == activeTab?.url }
+    val scheme = MaterialTheme.colorScheme
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        // Tab Strip
+    Column(modifier = modifier.fillMaxSize().background(scheme.surface)) {
+        // Google Chrome Material 3 Tab Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background)
+                .background(scheme.surfaceContainer)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
                 val selected = tab.id == activeTab?.id
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.surface
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        )
-                        .border(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            else MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(6.dp),
-                        )
-                        .clickable { onSelectTab(tab.id) }
-                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    shape = CircleShape,
+                    modifier = Modifier.clickable { onSelectTab(tab.id) },
                 ) {
-                    Text(
-                        text = tab.title.ifBlank { "New Tab" }.take(18),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (tabs.size > 1) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close tab",
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clickable { onCloseTab(tab.id) },
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = tab.title.ifBlank { "New Tab" }.take(18),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    } else {
-                        Spacer(Modifier.width(6.dp))
+                        if (tabs.size > 1) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Close tab",
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onCloseTab(tab.id) },
+                            )
+                        } else {
+                            Spacer(Modifier.width(6.dp))
+                        }
                     }
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh)
                     .clickable { onNewTab("https://alpinelinux.org/downloads/") }
                     .testTag("browser_new_tab"),
                 contentAlignment = Alignment.Center,
@@ -239,46 +305,71 @@ fun BrowserAppWindow(
             }
         }
 
-        // Toolbar / Address bar
+        // Google Chrome Material 3 Pill Omnibox Toolbar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .background(scheme.surfaceContainerLow)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { if (webView.canGoBack()) webView.goBack() }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(17.dp))
-            }
-            IconButton(onClick = { if (webView.canGoForward()) webView.goForward() }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(17.dp))
-            }
-            IconButton(onClick = { webView.reload() }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Reload", modifier = Modifier.size(17.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.background)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            IconButton(
+                onClick = {
+                    if (!rendererCrashed && !isWebViewDestroyed) {
+                        runCatching { if (webView.canGoBack()) webView.goBack() }
+                    }
+                },
+                modifier = Modifier.size(34.dp),
             ) {
-                BasicTextField(
-                    value = urlDraft,
-                    onValueChange = { urlDraft = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { navigateTo(urlDraft) }),
-                    modifier = Modifier.fillMaxWidth().testTag("browser_url_input"),
-                )
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
             }
+            IconButton(
+                onClick = {
+                    if (!rendererCrashed && !isWebViewDestroyed) {
+                        runCatching { if (webView.canGoForward()) webView.goForward() }
+                    }
+                },
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = {
+                    if (rendererCrashed || isWebViewDestroyed) {
+                        rendererCrashed = false
+                        webViewGeneration++
+                    } else {
+                        runCatching { webView.reload() }
+                    }
+                },
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "Reload", modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(2.dp))
+            Surface(
+                color = scheme.surfaceContainerHighest,
+                shape = CircleShape,
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    BasicTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.5.sp,
+                            color = scheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(scheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { navigateTo(urlDraft) }),
+                        modifier = Modifier.fillMaxWidth().testTag("browser_url_input"),
+                    )
+                }
+            }
+            Spacer(Modifier.width(2.dp))
             IconButton(
                 onClick = { activeTab?.let { onToggleBookmark(it.title, it.url) } },
                 modifier = Modifier.size(34.dp),
@@ -286,25 +377,24 @@ fun BrowserAppWindow(
                 Icon(
                     imageVector = if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
                     contentDescription = "Bookmark page",
-                    tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp),
+                    tint = if (isBookmarked) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(onClick = onToggleDesktopMode, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = if (desktopMode) Icons.Outlined.DesktopWindows else Icons.Outlined.Smartphone,
                     contentDescription = if (desktopMode) "Desktop site active" else "Mobile site active",
-                    tint = if (desktopMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp),
+                    tint = if (desktopMode) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(onClick = { showDownloadsDrawer = !showDownloadsDrawer }, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Outlined.Download,
                     contentDescription = "Downloads",
-                    tint = if (downloadState is BrowserDownloadState.Downloading) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp),
+                    tint = if (downloadState is BrowserDownloadState.Downloading) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -314,21 +404,24 @@ fun BrowserAppWindow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .background(scheme.surfaceContainerLow)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 bookmarks.take(8).forEach { bm ->
-                    Text(
-                        text = bm.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { navigateTo(bm.url) }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                    Surface(
+                        color = scheme.surfaceContainerHigh,
+                        shape = CircleShape,
+                        modifier = Modifier.clickable { navigateTo(bm.url) },
+                    ) {
+                        Text(
+                            text = bm.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }
@@ -336,38 +429,42 @@ fun BrowserAppWindow(
         if (progress in 1..99) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier.fillMaxWidth().height(3.dp),
             )
         } else {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
         }
 
-        // Collapsible Downloads Drawer
+        // Rounded Downloads Drawer
         AnimatedVisibility(visible = showDownloadsDrawer) {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                color = scheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Downloads → ~/Downloads", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                         TextButton(onClick = onOpenDownloadsFolder) {
-                            Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Open")
                         }
-                        IconButton(onClick = { showDownloadsDrawer = false }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Outlined.Close, null, modifier = Modifier.size(15.dp))
+                        IconButton(onClick = { showDownloadsDrawer = false }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Outlined.Close, null, modifier = Modifier.size(16.dp))
                         }
                     }
                     when (downloadState) {
                         is BrowserDownloadState.Downloading -> {
+                            val bgNote = if (downloadState.backgroundSafe) " · continues in background" else ""
                             Text(
-                                "${downloadState.fileName} · ${formatBytes(downloadState.bytesRead)}",
+                                "${downloadState.fileName} · ${formatBytes(downloadState.bytesRead)}$bgNote",
                                 style = MaterialTheme.typography.labelSmall,
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                LinearProgressIndicator(modifier = Modifier.weight(1f))
+                                LinearProgressIndicator(modifier = Modifier.weight(1f), strokeCap = StrokeCap.Round)
                                 TextButton(onClick = onCancelDownload) { Text("Cancel") }
                             }
                         }
@@ -375,20 +472,26 @@ fun BrowserAppWindow(
                             Text(
                                 "Saved ${downloadState.file.name} (${formatBytes(downloadState.sizeBytes)})",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = scheme.primary,
                             )
                         }
                         is BrowserDownloadState.Failed -> {
-                            Text(
-                                "Failed: ${downloadState.message}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Interrupted: ${downloadState.message}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (downloadState.canResume) {
+                                    TextButton(onClick = onResumeDownload) { Text("Resume") }
+                                }
+                            }
                         }
                         BrowserDownloadState.Idle -> Unit
                     }
                     if (downloads.isNotEmpty()) {
-                        LazyColumn(modifier = Modifier.height(78.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        LazyColumn(modifier = Modifier.height(78.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(downloads.take(6), key = { it.id }) { dl ->
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     Text(
@@ -401,7 +504,7 @@ fun BrowserAppWindow(
                                     Text(
                                         formatBytes(dl.sizeBytes),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = scheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -410,17 +513,63 @@ fun BrowserAppWindow(
                         Text(
                             "Files downloaded here save permanently in ~/Downloads and stay available after shutdown.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
                 }
             }
         }
 
-        // Real WebView
-        AndroidView(
-            factory = { webView },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        )
+        if (rendererCrashed) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(scheme.surfaceContainerLowest)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    color = scheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(24.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Browser page stopped",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = "The WebView renderer was interrupted by the system. Reload to restore this tab cleanly.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = {
+                                rendererCrashed = false
+                                webViewGeneration++
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("browser_recover_reload"),
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Reload Page")
+                        }
+                    }
+                }
+            }
+        } else {
+            key(webViewGeneration) {
+                AndroidView(
+                    factory = { webView },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        }
     }
 }

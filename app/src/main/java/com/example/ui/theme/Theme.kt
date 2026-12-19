@@ -1,91 +1,104 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 private val LinCoreDarkColorScheme = darkColorScheme(
-    primary = PhosphorGreen,
-    onPrimary = ObsidianVoid,
-    primaryContainer = PhosphorGreenContainer,
-    onPrimaryContainer = PhosphorOnContainer,
-    secondary = KernelCyan,
-    onSecondary = ObsidianVoid,
-    secondaryContainer = KernelCyanContainer,
-    onSecondaryContainer = KernelCyanOnContainer,
-    tertiary = SignalAmber,
-    onTertiary = ObsidianVoid,
-    tertiaryContainer = SignalAmberContainer,
-    onTertiaryContainer = SignalAmberOnContainer,
-    error = AlertRose,
-    onError = ObsidianVoid,
-    errorContainer = AlertRoseContainer,
-    onErrorContainer = AlertRoseOnContainer,
+    primary = GoogleBlueDark,
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = GoogleBlueContainerDark,
+    onPrimaryContainer = GoogleBlueOnContainerDark,
+    secondary = GoogleSkyDark,
+    onSecondary = Color(0xFF003549),
+    secondaryContainer = GoogleSkyContainerDark,
+    onSecondaryContainer = GoogleSkyOnContainerDark,
+    tertiary = GoogleGreenDark,
+    onTertiary = Color(0xFF003915),
+    tertiaryContainer = GoogleGreenContainerDark,
+    onTertiaryContainer = GoogleGreenOnContainerDark,
+    error = GoogleRedDark,
+    onError = Color(0xFF601410),
+    errorContainer = GoogleRedContainerDark,
+    onErrorContainer = GoogleRedOnContainerDark,
     background = ObsidianVoid,
     onBackground = TextPrimaryDark,
-    surface = CarbonSurface,
+    surface = ObsidianVoid,
     onSurface = TextPrimaryDark,
-    surfaceVariant = SlateContainer,
+    surfaceVariant = SlateContainerHigh,
     onSurfaceVariant = TextSecondaryDark,
-    surfaceContainerLowest = ObsidianVoid,
+    surfaceContainerLowest = Color(0xFF0C0E13),
     surfaceContainerLow = CarbonSurface,
     surfaceContainer = SlateContainer,
     surfaceContainerHigh = SlateContainerHigh,
-    surfaceContainerHighest = SlateOutline,
+    surfaceContainerHighest = Color(0xFF33353A),
     outline = SlateOutline,
     outlineVariant = SlateOutlineVariant,
 )
 
 private val LinCoreLightColorScheme = lightColorScheme(
-    primary = EmeraldInk,
+    primary = GoogleBlueLight,
     onPrimary = PaperSurface,
-    primaryContainer = EmeraldInkContainer,
-    onPrimaryContainer = EmeraldInkOnContainer,
-    secondary = SteelCyan,
+    primaryContainer = GoogleBlueContainerLight,
+    onPrimaryContainer = GoogleBlueOnContainerLight,
+    secondary = GoogleSkyLight,
     onSecondary = PaperSurface,
-    secondaryContainer = SteelCyanContainer,
-    onSecondaryContainer = SteelCyanOnContainer,
-    tertiary = WarmAmber,
+    secondaryContainer = GoogleSkyContainerLight,
+    onSecondaryContainer = GoogleSkyOnContainerLight,
+    tertiary = EmeraldInk,
     onTertiary = PaperSurface,
-    tertiaryContainer = WarmAmberContainer,
-    onTertiaryContainer = WarmAmber,
+    tertiaryContainer = EmeraldInkContainer,
+    onTertiaryContainer = EmeraldInkOnContainer,
     error = CrimsonError,
     onError = PaperSurface,
     errorContainer = CrimsonContainer,
-    onErrorContainer = CrimsonError,
+    onErrorContainer = Color(0xFF410E0B),
     background = PaperBackground,
     onBackground = TextPrimaryLight,
-    surface = PaperSurface,
+    surface = PaperBackground,
     onSurface = TextPrimaryLight,
-    surfaceVariant = PaperContainer,
+    surfaceVariant = PaperContainerHigh,
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerLowest = PaperSurface,
-    surfaceContainerLow = PaperBackground,
+    surfaceContainerLow = Color(0xFFF3F4F9),
     surfaceContainer = PaperContainer,
     surfaceContainerHigh = PaperContainerHigh,
-    surfaceContainerHighest = PaperOutline,
+    surfaceContainerHighest = Color(0xFFE1E2E9),
     outline = PaperOutline,
     outlineVariant = PaperOutlineVariant,
 )
 
 val LinCoreShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
 fun LinCoreTheme(
     darkTheme: Boolean = true,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) LinCoreDarkColorScheme else LinCoreLightColorScheme
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> LinCoreDarkColorScheme
+        else -> LinCoreLightColorScheme
+    }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = LinCoreTypography,

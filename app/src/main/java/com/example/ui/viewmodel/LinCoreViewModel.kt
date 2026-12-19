@@ -91,7 +91,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     val shellManager = ShellManager(appContext, viewModelScope)
     val distroManager = DistroManager(appContext)
     val fileManager = FileWorkspaceManager(appContext)
-    val downloadPipeline = DownloadPipeline(fileManager.downloadsDir)
+    val downloadPipeline = DownloadPipeline(fileManager.downloadsDir, appContext)
     val vncClient = VncClient(viewModelScope)
 
     val preferences: StateFlow<UserPreferences> = preferencesManager.preferences
@@ -144,6 +144,9 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     private val _activeWorkspace = MutableStateFlow(1)
     val activeWorkspace: StateFlow<Int> = _activeWorkspace.asStateFlow()
 
+    private val _workspaceCount = MutableStateFlow(1)
+    val workspaceCount: StateFlow<Int> = _workspaceCount.asStateFlow()
+
     private val _focusedWindowId = MutableStateFlow<String?>(null)
     val focusedWindowId: StateFlow<String?> = _focusedWindowId.asStateFlow()
 
@@ -156,9 +159,15 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     private val _settingsOpen = MutableStateFlow(false)
     val settingsOpen: StateFlow<Boolean> = _settingsOpen.asStateFlow()
 
-    // PC Keyboard Overlay
+    // PC Keyboard Overlay & explicit Android keyboard gate (off by default)
     private val _pcKeyboardState = MutableStateFlow(PcKeyboardState(visible = false))
     val pcKeyboardState: StateFlow<PcKeyboardState> = _pcKeyboardState.asStateFlow()
+
+    private val _androidKeyboardEnabled = MutableStateFlow(false)
+    val androidKeyboardEnabled: StateFlow<Boolean> = _androidKeyboardEnabled.asStateFlow()
+
+    private val _terminalInputText = MutableStateFlow("")
+    val terminalInputText: StateFlow<String> = _terminalInputText.asStateFlow()
 
     // Browser Tabs
     private val _browserTabs = MutableStateFlow(
@@ -322,7 +331,8 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             val saved = SessionPersistence.load(fileManager.homeDir)
             if (saved != null) {
                 _setupComplete.value = saved.setupComplete
-                _activeWorkspace.value = saved.activeWorkspace
+                _workspaceCount.value = saved.workspaceCount.coerceIn(1, 8)
+                _activeWorkspace.value = saved.activeWorkspace.coerceIn(1, _workspaceCount.value)
                 _completedRootSteps.value = saved.completedRootSteps
                 _browserDesktopMode.value = saved.browserDesktopMode
                 _uiStudioDraftJson.value = saved.uiStudioDraftJson
@@ -388,6 +398,26 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             }
 
             activeMountedDistroId = saved?.lastDistroIdForVnc
+
+            // Re-attach to any in-flight background DownloadManager download from before app restart
+            if (downloadPipeline.hasActiveOrPersistedSystemDownload()) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val res = downloadPipeline.attachToPersistedSystemDownloadIfAny() ?: return@launch
+                    res.onSuccess { (file, size) ->
+                        val url = downloadPipeline.lastPendingMeta?.url.orEmpty()
+                        database.downloadDao().insert(
+                            DownloadEntity(
+                                fileName = file.name,
+                                filePath = file.absolutePath,
+                                sourceUrl = url,
+                                sizeBytes = size,
+                            ),
+                        )
+                        refreshFiles()
+                        showToast("Downloaded ${file.name} → ~/Downloads")
+                    }
+                }
+            }
             logBoot("Desktop ready (${snap.sysname} ${snap.kernelRelease})", 1.0f)
             _bootState.update { it.copy(isBooting = false, progressFraction = 1f) }
         }
@@ -501,7 +531,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                 .filter { it.workspace == _activeWorkspace.value && !it.isMinimized }
                 .maxByOrNull { it.zOrder }?.id
         }
-        scheduleAutoSave()
+        viewModelScope.launch(Dispatchers.IO) { saveSessionSnapshotInternal() }
     }
 
     fun toggleMaximizeWindow(windowId: String) {
@@ -521,16 +551,58 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                 .filter { it.workspace == _activeWorkspace.value && !it.isMinimized }
                 .maxByOrNull { it.zOrder }?.id
         }
-        scheduleAutoSave()
+        viewModelScope.launch(Dispatchers.IO) { saveSessionSnapshotInternal() }
     }
 
     fun switchWorkspace(workspace: Int) {
-        val target = workspace.coerceIn(1, 4)
+        val target = workspace.coerceIn(1, _workspaceCount.value)
         _activeWorkspace.value = target
         _focusedWindowId.value = _windows.value
             .filter { it.workspace == target && !it.isMinimized }
             .maxByOrNull { it.zOrder }?.id
         scheduleAutoSave()
+    }
+
+    fun addWorkspace() {
+        val current = _workspaceCount.value
+        if (current >= 8) {
+            showToast("Maximum 8 workspaces reached")
+            return
+        }
+        val next = current + 1
+        _workspaceCount.value = next
+        _activeWorkspace.value = next
+        _focusedWindowId.value = null
+        viewModelScope.launch(Dispatchers.IO) { saveSessionSnapshotInternal() }
+        showToast("Added Workspace $next (long-press a workspace to remove)")
+    }
+
+    fun removeWorkspace(workspace: Int) {
+        val current = _workspaceCount.value
+        if (current <= 1 || workspace !in 1..current) return
+        val fallbackWs = (workspace - 1).coerceAtLeast(1)
+        _windows.update { list ->
+            list.map { w ->
+                when {
+                    w.workspace == workspace -> w.copy(workspace = fallbackWs)
+                    w.workspace > workspace -> w.copy(workspace = w.workspace - 1)
+                    else -> w
+                }
+            }
+        }
+        val newCount = current - 1
+        _workspaceCount.value = newCount
+        val nextActive = when {
+            _activeWorkspace.value == workspace -> fallbackWs
+            _activeWorkspace.value > workspace -> _activeWorkspace.value - 1
+            else -> _activeWorkspace.value
+        }.coerceIn(1, newCount)
+        _activeWorkspace.value = nextActive
+        _focusedWindowId.value = _windows.value
+            .filter { it.workspace == nextActive && !it.isMinimized }
+            .maxByOrNull { it.zOrder }?.id
+        viewModelScope.launch(Dispatchers.IO) { saveSessionSnapshotInternal() }
+        showToast("Removed Workspace $workspace")
     }
 
     fun cycleWindowFocus() {
@@ -659,11 +731,30 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     // ---- PC Keyboard Overlay & Global Key Routing ----
 
     fun togglePcKeyboard() {
-        _pcKeyboardState.update { it.copy(visible = !it.visible) }
+        if (_androidKeyboardEnabled.value) {
+            _androidKeyboardEnabled.value = false
+            _pcKeyboardState.update { it.copy(visible = false) }
+            return
+        }
+        val nextVisible = !_pcKeyboardState.value.visible
+        _pcKeyboardState.update { it.copy(visible = nextVisible) }
     }
 
     fun hidePcKeyboard() {
         _pcKeyboardState.update { it.copy(visible = false) }
+    }
+
+    fun enableAndroidKeyboardAndHidePc() {
+        _pcKeyboardState.update { it.copy(visible = false) }
+        _androidKeyboardEnabled.value = true
+    }
+
+    fun disableAndroidKeyboard() {
+        _androidKeyboardEnabled.value = false
+    }
+
+    fun updateTerminalInputText(text: String) {
+        _terminalInputText.value = text
     }
 
     fun togglePcFunctionRow() = _pcKeyboardState.update { it.copy(showFunctionRow = !it.showFunctionRow) }
@@ -672,8 +763,6 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     fun togglePcShift() = _pcKeyboardState.update { it.copy(shift = !it.shift) }
     fun togglePcCaps() = _pcKeyboardState.update { it.copy(capsLock = !it.capsLock) }
     fun togglePcSuper() = _pcKeyboardState.update { it.copy(superKey = !it.superKey) }
-
-    private var terminalInputBuffer = StringBuilder()
 
     fun handlePcKeyEvent(event: PcKeyEvent) {
         // Consume one-shot sticky modifiers after non-modifier press
@@ -741,30 +830,27 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                 }
                 when (event.key) {
                     PcSpecialKey.ENTER -> {
-                        val cmd = terminalInputBuffer.toString()
-                        terminalInputBuffer.clear()
+                        val cmd = _terminalInputText.value
+                        _terminalInputText.value = ""
                         executeCommand(cmd)
                     }
                     PcSpecialKey.BACKSPACE -> {
-                        if (terminalInputBuffer.isNotEmpty()) terminalInputBuffer.deleteCharAt(terminalInputBuffer.lastIndex)
+                        val cur = _terminalInputText.value
+                        if (cur.isNotEmpty()) _terminalInputText.value = cur.dropLast(1)
                     }
                     PcSpecialKey.TAB -> {
-                        val completed = session.tabComplete(terminalInputBuffer.toString())
-                        terminalInputBuffer.clear()
-                        terminalInputBuffer.append(completed)
+                        _terminalInputText.value = session.tabComplete(_terminalInputText.value)
                     }
                     PcSpecialKey.ARROW_UP -> {
                         session.navigateHistoryUp()?.let {
-                            terminalInputBuffer.clear()
-                            terminalInputBuffer.append(it)
+                            _terminalInputText.value = it
                         }
                     }
                     PcSpecialKey.ARROW_DOWN -> {
-                        terminalInputBuffer.clear()
-                        terminalInputBuffer.append(session.navigateHistoryDown())
+                        _terminalInputText.value = session.navigateHistoryDown()
                     }
                     PcSpecialKey.CHAR -> {
-                        event.char?.let { terminalInputBuffer.append(it) }
+                        event.char?.let { _terminalInputText.value += it }
                     }
                     else -> Unit
                 }
@@ -802,6 +888,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         val snap = DesktopSessionSnapshot(
             setupComplete = _setupComplete.value,
             activeWorkspace = _activeWorkspace.value,
+            workspaceCount = _workspaceCount.value,
             activeWindowId = _focusedWindowId.value,
             windows = _windows.value.map { w ->
                 SavedWindowRecord(
@@ -871,6 +958,8 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     fun freshSession() {
         _powerMenuOpen.value = false
         _windows.value = emptyList()
+        _workspaceCount.value = 1
+        _activeWorkspace.value = 1
         openApp(DesktopAppType.TERMINAL)
         showToast("Started fresh window session (all saved files kept)")
         scheduleAutoSave()
@@ -937,6 +1026,27 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                 showToast("Downloaded ${file.name} → ~/Downloads")
             }.onFailure { err ->
                 if (err !is InterruptedException) showToast(err.message ?: "Download failed")
+            }
+        }
+    }
+
+    fun resumeBrowserDownload() {
+        viewModelScope.launch {
+            val url = downloadPipeline.lastPendingMeta?.url.orEmpty()
+            val res = downloadPipeline.resumeLast()
+            res.onSuccess { (file, size) ->
+                database.downloadDao().insert(
+                    DownloadEntity(
+                        fileName = file.name,
+                        filePath = file.absolutePath,
+                        sourceUrl = url,
+                        sizeBytes = size,
+                    ),
+                )
+                refreshFiles()
+                showToast("Downloaded ${file.name} → ~/Downloads")
+            }.onFailure { err ->
+                if (err !is InterruptedException) showToast(err.message ?: "Resume failed")
             }
         }
     }
