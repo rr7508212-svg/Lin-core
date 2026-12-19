@@ -3,6 +3,12 @@ package com.example.ui.desktop
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +65,7 @@ import com.example.core.shellconfig.ShellConfig
 import com.example.data.local.DistroEntity
 import com.example.data.local.UserPreferences
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LinCoreMotion
 import java.io.File
 
 @Composable
@@ -151,117 +158,40 @@ fun LinuxSettingsWindow(
                     }
                 }
                 VerticalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Column(
+                AnimatedContent(
+                    targetState = selectedCategory,
+                    transitionSpec = {
+                        (fadeIn(LinCoreMotion.MediumFade) +
+                            slideInHorizontally(LinCoreMotion.SmoothOffsetSpring) { it / 16 })
+                            .togetherWith(
+                                fadeOut(LinCoreMotion.QuickFadeOut) +
+                                    slideOutHorizontally(LinCoreMotion.SnappyOffsetSpring) { -it / 24 },
+                            )
+                    },
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                ) {
-                    Text(
-                        text = selectedCategory.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = selectedCategory.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    LinuxSettingsDetailContent(
-                        category = selectedCategory,
-                        preferences = preferences,
-                        shellConfig = shellConfig,
-                        kernelSnapshot = kernelSnapshot,
-                        powerTelemetry = powerTelemetry,
-                        installedDistros = installedDistros,
-                        cacheDir = cacheDir,
-                        onDarkThemeChange = onDarkThemeChange,
-                        onHideStatusBarChange = onHideStatusBarChange,
-                        onPaletteChange = onPaletteChange,
-                        onFontSizeChange = onFontSizeChange,
-                        onExtraKeysChange = onExtraKeysChange,
-                        onAutoScrollChange = onAutoScrollChange,
-                        onSaveProotPath = onSaveProotPath,
-                        onSelectPowerMode = onSelectPowerMode,
-                        onUpdateShellConfig = onUpdateShellConfig,
-                        onApplyShellPreset = onApplyShellPreset,
-                        onClearHistory = onClearHistory,
-                        onClearCache = onClearCache,
-                        onOpenApp = onOpenApp,
-                        onOpenDockEditor = onOpenDockEditor,
-                        onRunProbe = onRunProbe,
-                        onToggleKeyboard = onToggleKeyboard,
-                        onCopyDiagnostics = ::copyDiagnostics,
-                        onToast = onToast,
-                    )
-                }
-            }
-        } else {
-            if (!compactShowDetail) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp),
-                ) {
-                    SettingsSearchBar(query = searchQuery, onQueryChange = { searchQuery = it })
-                    Spacer(Modifier.height(8.dp))
-                    LiveConnectionSummaryBanner(
-                        onClick = {
-                            selectedCategory = LinuxSettingsCategory.NETWORK
-                            onSelectCategory(LinuxSettingsCategory.NETWORK)
-                            compactShowDetail = true
-                        },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(filteredCategories, key = { it.id }) { cat ->
-                            SettingsCategoryRow(
-                                category = cat,
-                                selected = false,
-                                showSubtitle = true,
-                                onClick = {
-                                    selectedCategory = cat
-                                    onSelectCategory(cat)
-                                    compactShowDetail = true
-                                },
-                            )
-                        }
-                    }
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(scheme.surfaceContainerLow)
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { compactShowDetail = false }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "All Settings")
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(selectedCategory.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                selectedCategory.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                        .fillMaxHeight(),
+                    label = "settings_two_pane_detail",
+                ) { cat ->
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(14.dp),
+                            .padding(16.dp),
                     ) {
+                        Text(
+                            text = cat.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = cat.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(14.dp))
                         LinuxSettingsDetailContent(
-                            category = selectedCategory,
+                            category = cat,
                             preferences = preferences,
                             shellConfig = shellConfig,
                             kernelSnapshot = kernelSnapshot,
@@ -287,6 +217,121 @@ fun LinuxSettingsWindow(
                             onCopyDiagnostics = ::copyDiagnostics,
                             onToast = onToast,
                         )
+                    }
+                }
+            }
+        } else {
+            AnimatedContent(
+                targetState = compactShowDetail,
+                transitionSpec = {
+                    if (targetState) {
+                        (slideInHorizontally(LinCoreMotion.SmoothOffsetSpring) { it } +
+                            fadeIn(LinCoreMotion.QuickFadeIn))
+                            .togetherWith(
+                                slideOutHorizontally(LinCoreMotion.SmoothOffsetSpring) { -it / 4 } +
+                                    fadeOut(LinCoreMotion.QuickFadeOut),
+                            )
+                    } else {
+                        (slideInHorizontally(LinCoreMotion.SmoothOffsetSpring) { -it / 4 } +
+                            fadeIn(LinCoreMotion.QuickFadeIn))
+                            .togetherWith(
+                                slideOutHorizontally(LinCoreMotion.SmoothOffsetSpring) { it } +
+                                    fadeOut(LinCoreMotion.QuickFadeOut),
+                            )
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "settings_compact_nav",
+            ) { showDetail ->
+                if (!showDetail) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+                    ) {
+                        SettingsSearchBar(query = searchQuery, onQueryChange = { searchQuery = it })
+                        Spacer(Modifier.height(8.dp))
+                        LiveConnectionSummaryBanner(
+                            onClick = {
+                                selectedCategory = LinuxSettingsCategory.NETWORK
+                                onSelectCategory(LinuxSettingsCategory.NETWORK)
+                                compactShowDetail = true
+                            },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(filteredCategories, key = { it.id }) { cat ->
+                                SettingsCategoryRow(
+                                    category = cat,
+                                    selected = false,
+                                    showSubtitle = true,
+                                    onClick = {
+                                        selectedCategory = cat
+                                        onSelectCategory(cat)
+                                        compactShowDetail = true
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(scheme.surfaceContainerLow)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { compactShowDetail = false }) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "All Settings")
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(selectedCategory.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    selectedCategory.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                        ) {
+                            LinuxSettingsDetailContent(
+                                category = selectedCategory,
+                                preferences = preferences,
+                                shellConfig = shellConfig,
+                                kernelSnapshot = kernelSnapshot,
+                                powerTelemetry = powerTelemetry,
+                                installedDistros = installedDistros,
+                                cacheDir = cacheDir,
+                                onDarkThemeChange = onDarkThemeChange,
+                                onHideStatusBarChange = onHideStatusBarChange,
+                                onPaletteChange = onPaletteChange,
+                                onFontSizeChange = onFontSizeChange,
+                                onExtraKeysChange = onExtraKeysChange,
+                                onAutoScrollChange = onAutoScrollChange,
+                                onSaveProotPath = onSaveProotPath,
+                                onSelectPowerMode = onSelectPowerMode,
+                                onUpdateShellConfig = onUpdateShellConfig,
+                                onApplyShellPreset = onApplyShellPreset,
+                                onClearHistory = onClearHistory,
+                                onClearCache = onClearCache,
+                                onOpenApp = onOpenApp,
+                                onOpenDockEditor = onOpenDockEditor,
+                                onRunProbe = onRunProbe,
+                                onToggleKeyboard = onToggleKeyboard,
+                                onCopyDiagnostics = ::copyDiagnostics,
+                                onToast = onToast,
+                            )
+                        }
                     }
                 }
             }

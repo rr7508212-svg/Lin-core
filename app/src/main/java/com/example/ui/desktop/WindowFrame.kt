@@ -1,5 +1,8 @@
 package com.example.ui.desktop
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,8 +36,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -53,9 +59,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.example.core.shellconfig.ShellConfig
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LinCoreMotion
+import com.example.ui.theme.springPressScale
 import kotlin.math.roundToInt
 
 @Composable
@@ -83,37 +92,101 @@ fun FloatingWindowFrame(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val corner = if (window.isMaximized) 0.dp else shellConfig.windowCornerRadiusDp.dp
-    val borderWidth = if (window.isMaximized) 0.dp else shellConfig.windowBorderWidthDp.dp
-    val resolvedBorder = if (isFocused) accentColor.copy(alpha = 0.28f) else borderColor.copy(alpha = 0.35f)
     val effectiveTitleBarHeight = shellConfig.windowTitleBarHeightDp.coerceAtLeast(48).dp
 
-    var dragDxPx by remember(window.id, window.xFraction) { mutableFloatStateOf(0f) }
-    var dragDyPx by remember(window.id, window.yFraction) { mutableFloatStateOf(0f) }
+    // Smooth GPU-only mount reveal (macOS-like gentle zoom + fade in)
+    var mounted by remember(window.id) { mutableStateOf(false) }
+    LaunchedEffect(window.id) { mounted = true }
+    val mountProgress by animateFloatAsState(
+        targetValue = if (mounted) 1f else 0f,
+        animationSpec = LinCoreMotion.SmoothSpring,
+        label = "win_mount_${window.id}",
+    )
+
+    // Smooth maximize / restore interpolation
+    val maxProgress by animateFloatAsState(
+        targetValue = if (window.isMaximized) 1f else 0f,
+        animationSpec = LinCoreMotion.GentleSpring,
+        label = "win_max_${window.id}",
+    )
+
+    val corner by animateDpAsState(
+        targetValue = if (window.isMaximized) 0.dp else shellConfig.windowCornerRadiusDp.dp,
+        animationSpec = LinCoreMotion.DpSpring,
+        label = "win_corner_${window.id}",
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (window.isMaximized) 0.dp else shellConfig.windowBorderWidthDp.dp,
+        animationSpec = LinCoreMotion.DpSpring,
+        label = "win_border_w_${window.id}",
+    )
+    val resolvedBorder by animateColorAsState(
+        targetValue = if (isFocused) accentColor.copy(alpha = 0.30f) else borderColor.copy(alpha = 0.35f),
+        animationSpec = LinCoreMotion.ColorSpring,
+        label = "win_border_c_${window.id}",
+    )
+    val animatedTitleBarBg by animateColorAsState(
+        targetValue = if (isFocused) titleBarColor else titleBarColor.copy(alpha = 0.72f),
+        animationSpec = LinCoreMotion.ColorSpring,
+        label = "win_title_bg_${window.id}",
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (isFocused && !window.isMaximized) 14.dp else 4.dp,
+        animationSpec = LinCoreMotion.DpSpring,
+        label = "win_elev_${window.id}",
+    )
+    val focusScale by animateFloatAsState(
+        targetValue = if (isFocused || window.isMaximized) 1f else 0.99f,
+        animationSpec = LinCoreMotion.SmoothSpring,
+        label = "win_focus_scale_${window.id}",
+    )
+
+    // Drag offsets are mutated in gesture callbacks and read exclusively inside graphicsLayer
+    // so dragging never triggers recomposition or relayout of the window content.
+    val dragDxState = remember(window.id, window.xFraction) { mutableFloatStateOf(0f) }
+    val dragDyState = remember(window.id, window.yFraction) { mutableFloatStateOf(0f) }
     var resizeDwPx by remember(window.id, window.widthFraction) { mutableFloatStateOf(0f) }
     var resizeDhPx by remember(window.id, window.heightFraction) { mutableFloatStateOf(0f) }
 
-    val baseW = if (window.isMaximized) canvasWidthPx else (canvasWidthPx * window.widthFraction)
-    val baseH = if (window.isMaximized) canvasHeightPx else (canvasHeightPx * window.heightFraction)
-    val winW = if (window.isMaximized) canvasWidthPx else (baseW + resizeDwPx).coerceAtLeast(with(density) { 210.dp.toPx() })
-    val winH = if (window.isMaximized) canvasHeightPx else (baseH + resizeDhPx).coerceAtLeast(with(density) { 180.dp.toPx() })
-    val posX = if (window.isMaximized) 0f else (canvasWidthPx * window.xFraction + dragDxPx).coerceIn(0f, (canvasWidthPx - winW).coerceAtLeast(0f))
-    val posY = if (window.isMaximized) 0f else (canvasHeightPx * window.yFraction + dragDyPx).coerceIn(0f, (canvasHeightPx - winH).coerceAtLeast(0f))
+    val minWinWPx = with(density) { 210.dp.toPx() }
+    val minWinHPx = with(density) { 180.dp.toPx() }
+    val normalW = (canvasWidthPx * window.widthFraction + resizeDwPx).coerceAtLeast(minWinWPx)
+    val normalH = (canvasHeightPx * window.heightFraction + resizeDhPx).coerceAtLeast(minWinHPx)
+    val normalX = (canvasWidthPx * window.xFraction).coerceIn(0f, (canvasWidthPx - normalW).coerceAtLeast(0f))
+    val normalY = (canvasHeightPx * window.yFraction).coerceIn(0f, (canvasHeightPx - normalH).coerceAtLeast(0f))
+
+    val winW = lerp(normalW, canvasWidthPx, maxProgress)
+    val winH = lerp(normalH, canvasHeightPx, maxProgress)
+    val basePosX = lerp(normalX, 0f, maxProgress)
+    val basePosY = lerp(normalY, 0f, maxProgress)
 
     val widthDp = with(density) { winW.toDp() }
     val heightDp = with(density) { winH.toDp() }
-    val elevation = if (isFocused && !window.isMaximized) 12.dp else 4.dp
+    val windowShape = RoundedCornerShape(corner)
 
     Surface(
         color = windowBgColor.copy(alpha = shellConfig.windowOpacity),
-        shape = RoundedCornerShape(corner),
+        shape = windowShape,
         shadowElevation = elevation,
         tonalElevation = if (isFocused) 4.dp else 1.dp,
         modifier = modifier
-            .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
+            .offset { IntOffset(basePosX.roundToInt(), basePosY.roundToInt()) }
             .width(widthDp)
             .height(heightDp)
-            .border(borderWidth, resolvedBorder, RoundedCornerShape(corner))
+            .graphicsLayer {
+                val maxDx = (canvasWidthPx - winW).coerceAtLeast(0f)
+                val maxDy = (canvasHeightPx - winH).coerceAtLeast(0f)
+                val clampedX = (basePosX + dragDxState.floatValue).coerceIn(0f, maxDx)
+                val clampedY = (basePosY + dragDyState.floatValue).coerceIn(0f, maxDy)
+                translationX = if (window.isMaximized) 0f else (clampedX - basePosX)
+                translationY = (if (window.isMaximized) 0f else (clampedY - basePosY)) +
+                    (1f - mountProgress) * 18.dp.toPx()
+                val scale = lerp(0.94f, 1f, mountProgress) * focusScale
+                scaleX = scale
+                scaleY = scale
+                alpha = mountProgress.coerceIn(0f, 1f)
+            }
+            .border(borderWidth, resolvedBorder, windowShape)
             // Focus window on any touch down without consuming the event or stealing taps from X / content
             .pointerInput(window.id, isFocused) {
                 if (isFocused) return@pointerInput
@@ -134,10 +207,7 @@ fun FloatingWindowFrame(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(effectiveTitleBarHeight)
-                        .background(
-                            if (isFocused) titleBarColor
-                            else titleBarColor.copy(alpha = 0.72f),
-                        )
+                        .background(animatedTitleBarBg)
                         .padding(start = 14.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -165,22 +235,22 @@ fun FloatingWindowFrame(
                                     onDrag = { change, dragAmount ->
                                         if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
                                             change.consume()
-                                            dragDxPx += dragAmount.x
-                                            dragDyPx += dragAmount.y
+                                            dragDxState.floatValue += dragAmount.x
+                                            dragDyState.floatValue += dragAmount.y
                                         }
                                     },
                                     onDragEnd = {
                                         if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
-                                            val dx = dragDxPx / canvasWidthPx
-                                            val dy = dragDyPx / canvasHeightPx
-                                            dragDxPx = 0f
-                                            dragDyPx = 0f
+                                            val dx = dragDxState.floatValue / canvasWidthPx
+                                            val dy = dragDyState.floatValue / canvasHeightPx
+                                            dragDxState.floatValue = 0f
+                                            dragDyState.floatValue = 0f
                                             onMoveByFraction(dx, dy)
                                         }
                                     },
                                     onDragCancel = {
-                                        dragDxPx = 0f
-                                        dragDyPx = 0f
+                                        dragDxState.floatValue = 0f
+                                        dragDyState.floatValue = 0f
                                     },
                                 )
                             },
@@ -300,10 +370,21 @@ private fun WindowControlBtn(
     testTag: String,
     onClick: () -> Unit,
 ) {
+    val animatedBg by animateColorAsState(
+        targetValue = bgColor,
+        animationSpec = LinCoreMotion.ColorSpring,
+        label = "wcb_bg_$testTag",
+    )
+    val animatedTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = LinCoreMotion.ColorSpring,
+        label = "wcb_tint_$testTag",
+    )
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+            .springPressScale(pressedScale = 0.86f, key = testTag)
             .clickable(onClick = onClick)
             .testTag(testTag),
         contentAlignment = Alignment.Center,
@@ -312,13 +393,13 @@ private fun WindowControlBtn(
             modifier = Modifier
                 .size(30.dp)
                 .clip(CircleShape)
-                .background(bgColor),
+                .background(animatedBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = tint,
+                tint = animatedTint,
                 modifier = Modifier.size(17.dp),
             )
         }

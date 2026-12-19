@@ -2,8 +2,14 @@ package com.example.ui.desktop
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -88,7 +94,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,7 +107,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -140,6 +147,8 @@ import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.TerminalScreen
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LinCoreMotion
+import com.example.ui.theme.springPressScale
 import com.example.ui.viewmodel.LinCoreViewModel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -226,7 +235,8 @@ fun DesktopShell(
     var desktopZoom by remember { mutableFloatStateOf(1f) }
     val desktopGridState = rememberLazyGridState()
     val desktopScope = rememberCoroutineScope()
-    val iconBoundsInCanvas = remember { mutableStateMapOf<String, Rect>() }
+    // Plain non-observable HashMap so onGloballyPositioned bounds writes never trigger recompositions.
+    val iconBoundsInCanvas = remember { HashMap<String, Rect>() }
     var selectedAppIds by remember { mutableStateOf(emptySet<String>()) }
     var marqueeStart by remember { mutableStateOf<Offset?>(null) }
     var marqueeCurrent by remember { mutableStateOf<Offset?>(null) }
@@ -427,7 +437,10 @@ fun DesktopShell(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onGloballyPositioned { canvasOriginInRoot = it.positionInRoot() },
+                    .onGloballyPositioned {
+                        val origin = it.positionInRoot()
+                        if (origin != canvasOriginInRoot) canvasOriginInRoot = origin
+                    },
             ) {
                 val density = LocalDensity.current
                 val canvasWidthPx = with(density) { maxWidth.toPx() }
@@ -561,6 +574,26 @@ fun DesktopShell(
                         ) {
                             items(DesktopAppType.entries, key = { it.id }) { app ->
                                 val isSelected = app.id in selectedAppIds
+                                val tileBg by animateColorAsState(
+                                    targetValue = if (isSelected) effectiveAccentContainer.copy(alpha = 0.48f) else Color.Transparent,
+                                    animationSpec = LinCoreMotion.ColorSpring,
+                                    label = "icon_bg_${app.id}",
+                                )
+                                val tileBorder by animateColorAsState(
+                                    targetValue = if (isSelected) effectiveAccent else Color.Transparent,
+                                    animationSpec = LinCoreMotion.ColorSpring,
+                                    label = "icon_border_${app.id}",
+                                )
+                                val labelBg by animateColorAsState(
+                                    targetValue = if (isSelected) effectiveAccent else effectiveShellBg.copy(alpha = 0.56f),
+                                    animationSpec = LinCoreMotion.ColorSpring,
+                                    label = "icon_label_bg_${app.id}",
+                                )
+                                val selectScale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.04f else 1f,
+                                    animationSpec = LinCoreMotion.SnappySpring,
+                                    label = "icon_sel_scale_${app.id}",
+                                )
                                 Column(
                                     modifier = Modifier
                                         .onGloballyPositioned { coords ->
@@ -570,11 +603,16 @@ fun DesktopShell(
                                                 size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
                                             )
                                         }
+                                        .graphicsLayer {
+                                            scaleX = selectScale
+                                            scaleY = selectScale
+                                        }
+                                        .springPressScale(pressedScale = 0.91f, key = "desk_press_${app.id}")
                                         .clip(RoundedCornerShape(20.dp))
-                                        .background(if (isSelected) effectiveAccentContainer.copy(alpha = 0.48f) else Color.Transparent)
+                                        .background(tileBg)
                                         .border(
                                             width = if (isSelected) 1.5.dp else 0.dp,
-                                            color = if (isSelected) effectiveAccent else Color.Transparent,
+                                            color = tileBorder,
                                             shape = RoundedCornerShape(20.dp),
                                         )
                                         .desktopPointerGestures(
@@ -609,7 +647,7 @@ fun DesktopShell(
                                         }
                                     }
                                     Surface(
-                                        color = if (isSelected) effectiveAccent else effectiveShellBg.copy(alpha = 0.56f),
+                                        color = labelBg,
                                         shape = CircleShape,
                                     ) {
                                         Text(
@@ -655,8 +693,12 @@ fun DesktopShell(
                     // Pinch Zoom Reset Pill (shown when desktop zoom != 100%)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = abs(desktopZoom - 1f) > 0.01f,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        enter = fadeIn(LinCoreMotion.QuickFadeIn) +
+                            scaleIn(initialScale = 0.88f, animationSpec = LinCoreMotion.SnappySpring) +
+                            slideInVertically(LinCoreMotion.SnappyOffsetSpring) { -it / 2 },
+                        exit = fadeOut(LinCoreMotion.QuickFadeOut) +
+                            scaleOut(targetScale = 0.90f, animationSpec = LinCoreMotion.QuickFadeOut) +
+                            slideOutVertically(LinCoreMotion.SnappyOffsetSpring) { -it / 2 },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(12.dp),
@@ -698,8 +740,12 @@ fun DesktopShell(
                     // Selection Action Bar when 1+ desktop icons are marquee-selected
                     androidx.compose.animation.AnimatedVisibility(
                         visible = selectedAppIds.isNotEmpty(),
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        enter = fadeIn(LinCoreMotion.QuickFadeIn) +
+                            scaleIn(initialScale = 0.90f, animationSpec = LinCoreMotion.SnappySpring) +
+                            slideInVertically(LinCoreMotion.SnappyOffsetSpring) { it / 2 },
+                        exit = fadeOut(LinCoreMotion.QuickFadeOut) +
+                            scaleOut(targetScale = 0.94f, animationSpec = LinCoreMotion.QuickFadeOut) +
+                            slideOutVertically(LinCoreMotion.SnappyOffsetSpring) { it / 2 },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = if (shellConfig.showDock) 82.dp else 16.dp, start = 16.dp, end = 16.dp),
@@ -792,11 +838,22 @@ fun DesktopShell(
                         ) {
                             pinnedApps.forEach { app ->
                                 val isOpen = windows.any { it.appType == app && it.workspace == activeWorkspace }
+                                val dockBg by animateColorAsState(
+                                    targetValue = if (isOpen) effectiveAccentContainer else Color.Transparent,
+                                    animationSpec = LinCoreMotion.ColorSpring,
+                                    label = "dock_bg_${app.id}",
+                                )
+                                val dockTint by animateColorAsState(
+                                    targetValue = if (isOpen) effectiveOnAccentContainer else effectiveText,
+                                    animationSpec = LinCoreMotion.ColorSpring,
+                                    label = "dock_tint_${app.id}",
+                                )
                                 Column(
                                     modifier = Modifier
+                                        .springPressScale(pressedScale = 0.88f, key = "dock_press_${app.id}")
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(if (isOpen) effectiveAccentContainer else Color.Transparent)
+                                        .background(dockBg)
                                         .desktopPointerGestures(
                                             key = "dock_${app.id}",
                                             onLeftClick = { viewModel.openApp(app) },
@@ -811,24 +868,31 @@ fun DesktopShell(
                                     Icon(
                                         app.icon(),
                                         contentDescription = app.label,
-                                        tint = if (isOpen) effectiveOnAccentContainer else effectiveText,
+                                        tint = dockTint,
                                         modifier = Modifier.size(21.dp),
                                     )
-                                    if (isOpen) {
-                                        Spacer(Modifier.height(2.dp))
-                                        Box(
-                                            Modifier
-                                                .width(12.dp)
-                                                .height(3.dp)
-                                                .clip(CircleShape)
-                                                .background(effectiveOnAccentContainer),
-                                        )
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = isOpen,
+                                        enter = fadeIn(LinCoreMotion.QuickFadeIn) + scaleIn(initialScale = 0.4f, animationSpec = LinCoreMotion.SnappySpring),
+                                        exit = fadeOut(LinCoreMotion.QuickFadeOut) + scaleOut(targetScale = 0.4f, animationSpec = LinCoreMotion.QuickFadeOut),
+                                    ) {
+                                        Column {
+                                            Spacer(Modifier.height(2.dp))
+                                            Box(
+                                                Modifier
+                                                    .width(12.dp)
+                                                    .height(3.dp)
+                                                    .clip(CircleShape)
+                                                    .background(effectiveOnAccentContainer),
+                                            )
+                                        }
                                     }
                                 }
                             }
                             // Add / Remove Dock Shortcuts button
                             Box(
                                 modifier = Modifier
+                                    .springPressScale(pressedScale = 0.90f, key = "dock_add_press")
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
@@ -1092,10 +1156,15 @@ fun DesktopShell(
                 }
 
                 // Windows/GNOME-style Start & Search Hub (Combined / Local / Internet)
+                val hubOrigin = if (panelAtTop) TransformOrigin(0.12f, 0f) else TransformOrigin(0.12f, 1f)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = launcherOpen,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = fadeIn(LinCoreMotion.MediumFade) +
+                        scaleIn(initialScale = 0.92f, transformOrigin = hubOrigin, animationSpec = LinCoreMotion.SmoothSpring) +
+                        slideInVertically(LinCoreMotion.SmoothOffsetSpring) { if (panelAtTop) -it / 10 else it / 10 },
+                    exit = fadeOut(LinCoreMotion.QuickFadeOut) +
+                        scaleOut(targetScale = 0.95f, transformOrigin = hubOrigin, animationSpec = LinCoreMotion.QuickFadeOut) +
+                        slideOutVertically(LinCoreMotion.SnappyOffsetSpring) { if (panelAtTop) -it / 14 else it / 14 },
                     modifier = Modifier
                         .zIndex(500f)
                         .align(if (panelAtTop) Alignment.TopStart else Alignment.BottomStart)
@@ -1140,24 +1209,38 @@ fun DesktopShell(
                     onDismiss = { contextMenu = null },
                 )
 
-                // Material 3 Snackbar / Toast Pill
-                toastMessage?.let { msg ->
-                    LaunchedEffect(msg) {
+                // Material 3 Snackbar / Toast Pill (animated spring slide from top)
+                var lastToastMessage by remember { mutableStateOf("") }
+                if (toastMessage != null) {
+                    lastToastMessage = toastMessage!!
+                }
+                LaunchedEffect(toastMessage) {
+                    if (toastMessage != null) {
                         delay(2600L)
                         viewModel.consumeToast()
                     }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = toastMessage != null,
+                    enter = fadeIn(LinCoreMotion.QuickFadeIn) +
+                        scaleIn(initialScale = 0.92f, animationSpec = LinCoreMotion.SnappySpring) +
+                        slideInVertically(LinCoreMotion.SnappyOffsetSpring) { -it },
+                    exit = fadeOut(LinCoreMotion.QuickFadeOut) +
+                        scaleOut(targetScale = 0.94f, animationSpec = LinCoreMotion.QuickFadeOut) +
+                        slideOutVertically(LinCoreMotion.SnappyOffsetSpring) { -it },
+                    modifier = Modifier
+                        .zIndex(1000f)
+                        .align(Alignment.TopCenter)
+                        .padding(top = 14.dp, start = 20.dp, end = 20.dp),
+                ) {
                     Surface(
                         color = MaterialTheme.colorScheme.inverseSurface,
                         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                         shape = RoundedCornerShape(24.dp),
                         shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .zIndex(1000f)
-                            .align(Alignment.TopCenter)
-                            .padding(top = 14.dp, start = 20.dp, end = 20.dp),
                     ) {
                         Text(
-                            text = msg,
+                            text = lastToastMessage,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -1426,7 +1509,10 @@ private fun DesktopPanel(
         ) {
             IconButton(
                 onClick = onToggleLauncher,
-                modifier = Modifier.size(40.dp).testTag("panel_launcher_button"),
+                modifier = Modifier
+                    .springPressScale(pressedScale = 0.88f, key = "panel_launcher")
+                    .size(40.dp)
+                    .testTag("panel_launcher_button"),
             ) {
                 Icon(
                     Icons.Outlined.Apps,
@@ -1444,11 +1530,22 @@ private fun DesktopPanel(
                 ) {
                     (1..workspaceCount).forEach { ws ->
                         val active = ws == activeWorkspace
+                        val wsBg by animateColorAsState(
+                            targetValue = if (active) accentContainer else Color.Transparent,
+                            animationSpec = LinCoreMotion.ColorSpring,
+                            label = "ws_bg_$ws",
+                        )
+                        val wsFg by animateColorAsState(
+                            targetValue = if (active) onAccentContainer else mutedColor,
+                            animationSpec = LinCoreMotion.ColorSpring,
+                            label = "ws_fg_$ws",
+                        )
                         Box(
                             modifier = Modifier
+                                .springPressScale(pressedScale = 0.86f, key = "ws_press_$ws")
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(if (active) accentContainer else Color.Transparent)
+                                .background(wsBg)
                                 .combinedClickable(
                                     onClick = { onSelectWorkspace(ws) },
                                     onLongClick = { if (workspaceCount > 1) onRemoveWorkspace(ws) },
@@ -1461,13 +1558,14 @@ private fun DesktopPanel(
                                 fontFamily = InterFontFamily,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp,
-                                color = if (active) onAccentContainer else mutedColor,
+                                color = wsFg,
                             )
                         }
                     }
                     if (workspaceCount < 8) {
                         Box(
                             modifier = Modifier
+                                .springPressScale(pressedScale = 0.86f, key = "ws_add_press")
                                 .size(24.dp)
                                 .clip(CircleShape)
                                 .background(windowBg.copy(alpha = 0.85f))
@@ -1497,17 +1595,29 @@ private fun DesktopPanel(
             ) {
                 windows.forEach { w ->
                     val focused = w.id == focusedWindowId && !w.isMinimized
+                    val chipBg by animateColorAsState(
+                        targetValue = if (focused) accentContainer else windowBg.copy(alpha = 0.85f),
+                        animationSpec = LinCoreMotion.ColorSpring,
+                        label = "win_chip_bg_${w.id}",
+                    )
+                    val chipFg by animateColorAsState(
+                        targetValue = if (focused) onAccentContainer else mutedColor,
+                        animationSpec = LinCoreMotion.ColorSpring,
+                        label = "win_chip_fg_${w.id}",
+                    )
                     Surface(
-                        color = if (focused) accentContainer else windowBg.copy(alpha = 0.85f),
+                        color = chipBg,
                         shape = CircleShape,
-                        modifier = Modifier.clickable { onSelectWindow(w.id) },
+                        modifier = Modifier
+                            .springPressScale(pressedScale = 0.92f, key = "win_chip_press_${w.id}")
+                            .clickable { onSelectWindow(w.id) },
                     ) {
                         Text(
                             text = w.title.take(10),
                             fontFamily = InterFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.sp,
-                            color = if (focused) onAccentContainer else mutedColor,
+                            color = chipFg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1519,10 +1629,21 @@ private fun DesktopPanel(
             Spacer(Modifier.width(4.dp))
 
             // Material 3 Power Mode Status Pill
+            val powerPillBg by animateColorAsState(
+                targetValue = if (powerHot) MaterialTheme.colorScheme.errorContainer else accentContainer,
+                animationSpec = LinCoreMotion.ColorSpring,
+                label = "power_pill_bg",
+            )
+            val powerPillFg by animateColorAsState(
+                targetValue = if (powerHot) MaterialTheme.colorScheme.onErrorContainer else onAccentContainer,
+                animationSpec = LinCoreMotion.ColorSpring,
+                label = "power_pill_fg",
+            )
             Surface(
-                color = if (powerHot) MaterialTheme.colorScheme.errorContainer else accentContainer,
+                color = powerPillBg,
                 shape = CircleShape,
                 modifier = Modifier
+                    .springPressScale(pressedScale = 0.92f, key = "panel_power_pill")
                     .clickable(onClick = onOpenPowerMonitor)
                     .testTag("panel_power_mode_pill"),
             ) {
@@ -1531,7 +1652,7 @@ private fun DesktopPanel(
                     fontFamily = InterFontFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (powerHot) MaterialTheme.colorScheme.onErrorContainer else onAccentContainer,
+                    color = powerPillFg,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -1563,20 +1684,31 @@ private fun DesktopPanel(
                 color = textColor,
             )
 
+            val kbTint by animateColorAsState(
+                targetValue = if (pcKeyboardVisible) accent else mutedColor,
+                animationSpec = LinCoreMotion.ColorSpring,
+                label = "kb_toggle_tint",
+            )
             IconButton(
                 onClick = onToggleKeyboard,
-                modifier = Modifier.size(36.dp).testTag("panel_keyboard_toggle"),
+                modifier = Modifier
+                    .springPressScale(pressedScale = 0.88f, key = "panel_kb_press")
+                    .size(36.dp)
+                    .testTag("panel_keyboard_toggle"),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Keyboard,
                     contentDescription = "Toggle PC keyboard",
-                    tint = if (pcKeyboardVisible) accent else mutedColor,
+                    tint = kbTint,
                     modifier = Modifier.size(19.dp),
                 )
             }
             IconButton(
                 onClick = onOpenPower,
-                modifier = Modifier.size(36.dp).testTag("panel_power_button"),
+                modifier = Modifier
+                    .springPressScale(pressedScale = 0.88f, key = "panel_pwr_press")
+                    .size(36.dp)
+                    .testTag("panel_power_button"),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.PowerSettingsNew,

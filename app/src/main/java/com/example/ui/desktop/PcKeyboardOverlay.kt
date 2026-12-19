@@ -3,7 +3,12 @@ package com.example.ui.desktop
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import com.example.ui.theme.LinCoreMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -103,8 +108,12 @@ fun PcKeyboardOverlay(
 
     AnimatedVisibility(
         visible = state.visible,
-        enter = expandVertically(),
-        exit = shrinkVertically(),
+        enter = slideInVertically(animationSpec = LinCoreMotion.GentleOffsetSpring) { it / 2 } +
+            expandVertically(animationSpec = LinCoreMotion.GentleSizeSpring) +
+            fadeIn(animationSpec = LinCoreMotion.QuickFadeIn),
+        exit = slideOutVertically(animationSpec = LinCoreMotion.SnappyOffsetSpring) { it / 2 } +
+            shrinkVertically(animationSpec = LinCoreMotion.SnappySizeSpring) +
+            fadeOut(animationSpec = LinCoreMotion.QuickFadeOut),
         modifier = modifier.fillMaxWidth(),
     ) {
         Surface(

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import com.example.ui.theme.LinCoreMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,7 +45,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -242,32 +246,56 @@ fun DesktopContextMenuOverlay(
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
 
-    if (request == null) return
+    var lastRequest by remember { mutableStateOf<ContextMenuRequest?>(null) }
+    if (request != null) {
+        lastRequest = request
+    }
+    val activeRequest = request ?: lastRequest ?: return
+    val visible = request != null
 
     val menuWidthPx = with(density) { 236.dp.toPx() }
-    val estMenuHeightPx = with(density) { (44 + request.entries.size * 44).dp.toPx() }
+    val estMenuHeightPx = with(density) { (44 + activeRequest.entries.size * 44).dp.toPx() }
     val padPx = with(density) { 10.dp.toPx() }
 
-    val localX = (request.anchorInCanvasPx.x - canvasOriginInRoot.x)
-        .coerceIn(padPx, (canvasWidthPx - menuWidthPx - padPx).coerceAtLeast(padPx))
-    val localY = (request.anchorInCanvasPx.y - canvasOriginInRoot.y)
-        .coerceIn(padPx, (canvasHeightPx - estMenuHeightPx - padPx).coerceAtLeast(padPx))
+    val anchorX = activeRequest.anchorInCanvasPx.x - canvasOriginInRoot.x
+    val anchorY = activeRequest.anchorInCanvasPx.y - canvasOriginInRoot.y
+    val localX = anchorX.coerceIn(padPx, (canvasWidthPx - menuWidthPx - padPx).coerceAtLeast(padPx))
+    val localY = anchorY.coerceIn(padPx, (canvasHeightPx - estMenuHeightPx - padPx).coerceAtLeast(padPx))
+    val originX = ((anchorX - localX) / menuWidthPx).coerceIn(0f, 1f)
+    val originY = ((anchorY - localY) / estMenuHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(999f)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            )
-            .testTag("desktop_context_menu_scrim"),
+            .then(
+                if (visible) {
+                    Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        )
+                        .testTag("desktop_context_menu_scrim")
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         AnimatedVisibility(
-            visible = true,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f, transformOrigin = TransformOrigin(0f, 0f)),
-            exit = fadeOut() + scaleOut(targetScale = 0.95f),
+            visible = visible,
+            enter = fadeIn(animationSpec = LinCoreMotion.QuickFadeIn) +
+                scaleIn(
+                    initialScale = 0.86f,
+                    transformOrigin = TransformOrigin(originX, originY),
+                    animationSpec = LinCoreMotion.SnappySpring,
+                ),
+            exit = fadeOut(animationSpec = LinCoreMotion.QuickFadeOut) +
+                scaleOut(
+                    targetScale = 0.93f,
+                    transformOrigin = TransformOrigin(originX, originY),
+                    animationSpec = LinCoreMotion.QuickFadeOut,
+                ),
             modifier = Modifier.offset { IntOffset(localX.roundToInt(), localY.roundToInt()) },
         ) {
             Surface(
@@ -300,7 +328,7 @@ fun DesktopContextMenuOverlay(
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = request.title,
+                                text = activeRequest.title,
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.5.sp,
@@ -308,7 +336,7 @@ fun DesktopContextMenuOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            request.subtitle?.let { sub ->
+                            activeRequest.subtitle?.let { sub ->
                                 Text(
                                     text = sub,
                                     fontFamily = InterFontFamily,
@@ -324,7 +352,7 @@ fun DesktopContextMenuOverlay(
                         color = scheme.outlineVariant.copy(alpha = 0.5f),
                         modifier = Modifier.padding(vertical = 4.dp, horizontal = 10.dp),
                     )
-                    request.entries.forEach { entry ->
+                    activeRequest.entries.forEach { entry ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
