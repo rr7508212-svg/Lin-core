@@ -53,6 +53,8 @@ import com.example.ui.desktop.BootStatusUi
 import com.example.ui.desktop.BrowserTab
 import com.example.ui.desktop.DesktopAppType
 import com.example.ui.desktop.DesktopWindow
+import com.example.ui.desktop.FIREFOX_HOME_URL
+import com.example.ui.desktop.LinuxSettingsCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -169,9 +171,12 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     private val _terminalInputText = MutableStateFlow("")
     val terminalInputText: StateFlow<String> = _terminalInputText.asStateFlow()
 
-    // Browser Tabs
+    private val _activeSettingsCategory = MutableStateFlow(LinuxSettingsCategory.NETWORK)
+    val activeSettingsCategory: StateFlow<LinuxSettingsCategory> = _activeSettingsCategory.asStateFlow()
+
+    // Browser Tabs (Firefox Home default)
     private val _browserTabs = MutableStateFlow(
-        listOf(BrowserTab("tab-1", "Alpine Linux", "https://alpinelinux.org/downloads/")),
+        listOf(BrowserTab("tab-1", "Firefox Home", FIREFOX_HOME_URL)),
     )
     val browserTabs: StateFlow<List<BrowserTab>> = _browserTabs.asStateFlow()
 
@@ -337,9 +342,14 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                 _browserDesktopMode.value = saved.browserDesktopMode
                 _uiStudioDraftJson.value = saved.uiStudioDraftJson
 
-                _browserTabs.value = saved.browserTabs.map {
-                    BrowserTab(id = it.id, title = it.title, url = it.url)
+                val migratedTabs = saved.browserTabs.map {
+                    val isOldDefault = saved.browserTabs.size == 1 &&
+                        it.url == "https://alpinelinux.org/downloads/" &&
+                        it.title == "Alpine Linux"
+                    if (isOldDefault) BrowserTab(id = it.id, title = "Firefox Home", url = FIREFOX_HOME_URL)
+                    else BrowserTab(id = it.id, title = it.title, url = it.url)
                 }
+                _browserTabs.value = migratedTabs
                 _activeBrowserTabId.value = saved.activeBrowserTabId
 
                 val restoredWindows = saved.windows.map { w ->
@@ -783,7 +793,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         }
         if (event.ctrl && event.char?.lowercaseChar() == 't') {
             val focused = _windows.value.firstOrNull { it.id == _focusedWindowId.value }?.appType
-            if (focused == DesktopAppType.BROWSER) newBrowserTab("https://alpinelinux.org/downloads/")
+            if (focused == DesktopAppType.BROWSER) newBrowserTab(FIREFOX_HOME_URL)
             else newHostTab()
             return
         }
@@ -832,7 +842,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                     PcSpecialKey.ENTER -> {
                         val cmd = _terminalInputText.value
                         _terminalInputText.value = ""
-                        executeCommand(cmd)
+                        executeCommand(cmd, switchToTerminal = focusedApp != DesktopAppType.TERMINAL)
                     }
                     PcSpecialKey.BACKSPACE -> {
                         val cur = _terminalInputText.value
@@ -972,17 +982,30 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         scheduleAutoSave()
     }
 
-    fun newBrowserTab(url: String) {
+    fun newBrowserTab(url: String = FIREFOX_HOME_URL) {
         val id = "tab-${System.currentTimeMillis() % 100000}"
-        _browserTabs.update { it + BrowserTab(id, "New Tab", url) }
+        val title = if (url == FIREFOX_HOME_URL) "Firefox Home" else "New Tab"
+        _browserTabs.update { it + BrowserTab(id, title, url) }
         _activeBrowserTabId.value = id
         scheduleAutoSave()
+    }
+
+    fun openWebUrlInFirefox(url: String) {
+        val resolved = url.ifBlank { FIREFOX_HOME_URL }
+        if (resolved == FIREFOX_HOME_URL) {
+            val existingHome = _browserTabs.value.firstOrNull { it.url == FIREFOX_HOME_URL }
+            if (existingHome != null) _activeBrowserTabId.value = existingHome.id
+            else newBrowserTab(FIREFOX_HOME_URL)
+        } else {
+            newBrowserTab(resolved)
+        }
+        openApp(DesktopAppType.BROWSER)
     }
 
     fun closeBrowserTab(tabId: String) {
         val remaining = _browserTabs.value.filterNot { it.id == tabId }
         if (remaining.isEmpty()) {
-            newBrowserTab("https://alpinelinux.org/downloads/")
+            newBrowserTab(FIREFOX_HOME_URL)
             return
         }
         _browserTabs.value = remaining
@@ -1415,8 +1438,18 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // Preferences
+    // Settings Navigation & Preferences
+    fun openSettingsCategory(category: LinuxSettingsCategory) {
+        _activeSettingsCategory.value = category
+        _launcherOpen.value = false
+        _settingsOpen.value = false
+        openApp(DesktopAppType.SETTINGS)
+    }
+    fun selectSettingsCategory(category: LinuxSettingsCategory) {
+        _activeSettingsCategory.value = category
+    }
     fun setDarkTheme(enabled: Boolean) { viewModelScope.launch { preferencesManager.setDarkTheme(enabled) } }
+    fun setHideStatusBar(hide: Boolean) { viewModelScope.launch { preferencesManager.setHideStatusBar(hide) } }
     fun setTerminalPalette(id: String) { viewModelScope.launch { preferencesManager.setTerminalPalette(id) } }
     fun setTerminalFontSize(sizeSp: Float) { viewModelScope.launch { preferencesManager.setTerminalFontSize(sizeSp) } }
     fun setShowExtraKeys(show: Boolean) { viewModelScope.launch { preferencesManager.setShowExtraKeys(show) } }
@@ -1432,6 +1465,12 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             database.historyDao().clearAll()
             showToast("Cleared command history")
+        }
+    }
+    fun clearAppCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { appContext.cacheDir.deleteRecursively(); appContext.cacheDir.mkdirs() }
+            showToast("Cleared temporary cache")
         }
     }
 

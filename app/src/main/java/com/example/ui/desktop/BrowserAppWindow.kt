@@ -85,8 +85,68 @@ import com.example.data.local.BookmarkEntity
 import com.example.data.local.DownloadEntity
 import com.example.ui.theme.InterFontFamily
 
-private const val DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+const val FIREFOX_HOME_URL = "about:firefox-home"
+private const val FIREFOX_LINUX_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+
+private fun buildFirefoxHomeHtml(dark: Boolean): String {
+    val bg = if (dark) "#1C1B22" else "#F9F9FB"
+    val surface = if (dark) "#2B2A33" else "#FFFFFF"
+    val text = if (dark) "#FBFBFE" else "#15141A"
+    val muted = if (dark) "#B1B1B3" else "#5B5B66"
+    val border = if (dark) "#42414D" else "#DCDCE2"
+    val accent = if (dark) "#FF7139" else "#E25822"
+    return """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          body { font-family: -apple-system, Roboto, sans-serif; background: $bg; color: $text; padding: 28px 18px 40px; }
+          .brand { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 22px; }
+          .logo { width: 58px; height: 58px; border-radius: 50%; background: linear-gradient(135deg, #FF9800 0%, #FF4F5E 48%, #7542E5 100%); display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 24px rgba(117,66,229,0.28); }
+          .logo span { color: #FFF; font-weight: 800; font-size: 24px; letter-spacing: -1px; }
+          h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+          .sub { font-size: 12px; color: $muted; }
+          .search { display: flex; gap: 8px; max-width: 520px; margin: 0 auto 26px; }
+          input { flex: 1; padding: 13px 16px; border-radius: 999px; border: 1px solid $border; background: $surface; color: $text; font-size: 14px; outline: none; }
+          input:focus { border-color: $accent; }
+          button { padding: 0 18px; border-radius: 999px; border: none; background: $accent; color: #FFF; font-weight: 600; font-size: 13px; cursor: pointer; }
+          .section { max-width: 520px; margin: 0 auto; }
+          .label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; color: $muted; margin-bottom: 12px; }
+          .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+          a.tile { display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: $text; font-size: 11px; text-align: center; }
+          .icon { width: 48px; height: 48px; border-radius: 14px; background: $surface; border: 1px solid $border; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; color: $accent; }
+        </style>
+        </head>
+        <body>
+          <div class="brand">
+            <div class="logo"><span>FF</span></div>
+            <h1>Firefox Home</h1>
+            <div class="sub">Linux Desktop Browser Mode</div>
+          </div>
+          <form class="search" action="https://duckduckgo.com/" method="GET">
+            <input name="q" placeholder="Search the web or enter address…" />
+            <button type="submit">Go</button>
+          </form>
+          <div class="section">
+            <div class="label">Shortcuts</div>
+            <div class="grid">
+              <a class="tile" href="https://duckduckgo.com/"><div class="icon">D</div><span>DuckDuckGo</span></a>
+              <a class="tile" href="https://www.mozilla.org/en-US/firefox/"><div class="icon">M</div><span>Mozilla</span></a>
+              <a class="tile" href="https://github.com/"><div class="icon">GH</div><span>GitHub</span></a>
+              <a class="tile" href="https://wiki.archlinux.org/"><div class="icon">AW</div><span>Arch Wiki</span></a>
+              <a class="tile" href="https://alpinelinux.org/downloads/"><div class="icon">AL</div><span>Alpine</span></a>
+              <a class="tile" href="https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/"><div class="icon">UB</div><span>Ubuntu</span></a>
+              <a class="tile" href="https://www.kernel.org/"><div class="icon">K</div><span>Kernel.org</span></a>
+              <a class="tile" href="https://flathub.org/"><div class="icon">FH</div><span>Flathub</span></a>
+            </div>
+          </div>
+        </body>
+        </html>
+    """.trimIndent()
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -119,6 +179,7 @@ fun BrowserAppWindow(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
     val webView = remember(webViewGeneration) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -128,7 +189,7 @@ fun BrowserAppWindow(
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.setSupportMultipleWindows(false)
-            if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
+            if (desktopMode) settings.userAgentString = FIREFOX_LINUX_USER_AGENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
             }
@@ -150,22 +211,43 @@ fun BrowserAppWindow(
         }
     }
 
-    // Only toggle User-Agent and reload when user actually changes desktopMode,
-    // avoiding a race with the initial loadUrl() before the WebView is attached.
+    fun loadTargetUrl(target: String) {
+        if (target == FIREFOX_HOME_URL || target.isBlank()) {
+            runCatching {
+                webView.loadDataWithBaseURL(
+                    "https://www.mozilla.org/",
+                    buildFirefoxHomeHtml(dark = isDark),
+                    "text/html",
+                    "UTF-8",
+                    null,
+                )
+            }
+        } else {
+            runCatching { webView.loadUrl(target) }
+        }
+    }
+
     LaunchedEffect(webView, desktopMode, rendererCrashed) {
         if (!rendererCrashed && !isWebViewDestroyed && lastAppliedDesktopMode != desktopMode) {
             lastAppliedDesktopMode = desktopMode
             runCatching {
-                webView.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
-                webView.reload()
+                webView.settings.userAgentString = if (desktopMode) FIREFOX_LINUX_USER_AGENT else null
+                if (activeTab?.url == FIREFOX_HOME_URL) loadTargetUrl(FIREFOX_HOME_URL) else webView.reload()
             }
         }
     }
 
-    LaunchedEffect(webView, activeTab?.id, rendererCrashed) {
-        val target = activeTab?.url ?: return@LaunchedEffect
-        if (!rendererCrashed && !isWebViewDestroyed && webView.url != target) {
-            runCatching { webView.loadUrl(target) }
+    LaunchedEffect(webView, activeTab?.id, activeTab?.url, rendererCrashed) {
+        val target = activeTab?.url ?: FIREFOX_HOME_URL
+        if (!rendererCrashed && !isWebViewDestroyed) {
+            val currentUrl = webView.url
+            if (target == FIREFOX_HOME_URL) {
+                if (currentUrl == null || !currentUrl.startsWith("https://www.mozilla.org/")) {
+                    loadTargetUrl(FIREFOX_HOME_URL)
+                }
+            } else if (currentUrl != target) {
+                loadTargetUrl(target)
+            }
         }
     }
 
@@ -186,11 +268,19 @@ fun BrowserAppWindow(
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (url == "https://www.mozilla.org/" && activeTab?.url == FIREFOX_HOME_URL) {
+                    urlDraft = ""
+                    return
+                }
                 activeTab?.id?.let { id -> onUpdateTab(id, null, url, true) }
                 if (url != null) urlDraft = url
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (url == "https://www.mozilla.org/" && activeTab?.url == FIREFOX_HOME_URL) {
+                    activeTab?.id?.let { id -> onUpdateTab(id, "Firefox Home", FIREFOX_HOME_URL, false) }
+                    return
+                }
                 activeTab?.id?.let { id -> onUpdateTab(id, view?.title, url, false) }
             }
 
@@ -230,17 +320,21 @@ fun BrowserAppWindow(
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return
         val resolved = when {
+            trimmed == FIREFOX_HOME_URL -> FIREFOX_HOME_URL
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
             else -> "https://duckduckgo.com/?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
         }
-        urlDraft = resolved
-        activeTab?.id?.let { id -> onUpdateTab(id, null, resolved, true) }
+        urlDraft = if (resolved == FIREFOX_HOME_URL) "" else resolved
+        activeTab?.id?.let { id ->
+            val label = if (resolved == FIREFOX_HOME_URL) "Firefox Home" else null
+            onUpdateTab(id, label, resolved, resolved != FIREFOX_HOME_URL)
+        }
         if (rendererCrashed || isWebViewDestroyed) {
             rendererCrashed = false
             webViewGeneration++
         } else {
-            runCatching { webView.loadUrl(resolved) }
+            loadTargetUrl(resolved)
         }
     }
 
@@ -297,11 +391,11 @@ fun BrowserAppWindow(
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(scheme.surfaceContainerHigh)
-                    .clickable { onNewTab("https://alpinelinux.org/downloads/") }
+                    .clickable { onNewTab(FIREFOX_HOME_URL) }
                     .testTag("browser_new_tab"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Add, contentDescription = "New browser tab", modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Add, contentDescription = "New Firefox tab", modifier = Modifier.size(16.dp))
             }
         }
 
@@ -338,6 +432,8 @@ fun BrowserAppWindow(
                     if (rendererCrashed || isWebViewDestroyed) {
                         rendererCrashed = false
                         webViewGeneration++
+                    } else if (activeTab?.url == FIREFOX_HOME_URL) {
+                        loadTargetUrl(FIREFOX_HOME_URL)
                     } else {
                         runCatching { webView.reload() }
                     }

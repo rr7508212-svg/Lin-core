@@ -9,6 +9,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -20,14 +21,15 @@ enum class DesktopAppType(
     val defaultHeightFraction: Float,
 ) {
     FILES("files", "Files", "Files", 0.92f, 0.70f),
-    BROWSER("browser", "Browser", "Browser", 0.95f, 0.76f),
+    BROWSER("browser", "Firefox", "Firefox", 0.95f, 0.78f),
     TERMINAL("terminal", "Terminal", "Terminal", 0.94f, 0.68f),
     EDITOR("editor", "Code Editor", "Editor", 0.94f, 0.72f),
     MONITOR("monitor", "System Monitor", "Monitor", 0.90f, 0.70f),
     DISTROS("distros", "Distros & Root", "Distros", 0.94f, 0.76f),
     VNC("vnc", "Local Display", "Display", 0.96f, 0.74f),
     UI_STUDIO("ui_studio", "UI Studio", "UI Studio", 0.95f, 0.78f),
-    ROOT_GUIDE("root_guide", "Root Assistant", "Root Guide", 0.94f, 0.76f);
+    ROOT_GUIDE("root_guide", "Root Assistant", "Root Guide", 0.94f, 0.76f),
+    SETTINGS("settings", "Settings", "Settings", 0.96f, 0.80f);
 
     fun icon(): ImageVector = when (this) {
         FILES -> Icons.Outlined.Folder
@@ -39,6 +41,7 @@ enum class DesktopAppType(
         VNC -> Icons.Outlined.DesktopWindows
         UI_STUDIO -> Icons.Outlined.Palette
         ROOT_GUIDE -> Icons.Outlined.Security
+        SETTINGS -> Icons.Outlined.Settings
     }
 
     companion object {

@@ -19,6 +19,7 @@ data class UserPreferences(
     val autoScroll: Boolean = true,
     val customProotPath: String = "",
     val powerProfileMode: String = "adaptive",
+    val hideStatusBar: Boolean = true,
 )
 
 class PreferencesManager(private val context: Context) {
@@ -30,6 +31,7 @@ class PreferencesManager(private val context: Context) {
         private val KEY_AUTO_SCROLL = booleanPreferencesKey("auto_scroll")
         private val KEY_PROOT_PATH = stringPreferencesKey("custom_proot_path")
         private val KEY_POWER_MODE = stringPreferencesKey("power_profile_mode")
+        private val KEY_HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -41,6 +43,7 @@ class PreferencesManager(private val context: Context) {
             autoScroll = prefs[KEY_AUTO_SCROLL] ?: true,
             customProotPath = prefs[KEY_PROOT_PATH] ?: "",
             powerProfileMode = prefs[KEY_POWER_MODE] ?: "adaptive",
+            hideStatusBar = prefs[KEY_HIDE_STATUS_BAR] ?: true,
         )
     }
 
@@ -70,5 +73,9 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setPowerProfileMode(modeId: String) {
         context.dataStore.edit { it[KEY_POWER_MODE] = modeId }
+    }
+
+    suspend fun setHideStatusBar(hide: Boolean) {
+        context.dataStore.edit { it[KEY_HIDE_STATUS_BAR] = hide }
     }
 }

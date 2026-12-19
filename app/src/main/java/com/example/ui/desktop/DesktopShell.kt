@@ -18,14 +18,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -69,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -130,6 +134,8 @@ fun DesktopShell(
     val activeBrowserTabId by viewModel.activeBrowserTabId.collectAsStateWithLifecycle()
     val browserDesktopMode by viewModel.browserDesktopMode.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val snippets by viewModel.snippets.collectAsStateWithLifecycle()
+    val activeSettingsCategory by viewModel.activeSettingsCategory.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val uiStudioDraftJson by viewModel.uiStudioDraftJson.collectAsStateWithLifecycle()
@@ -137,6 +143,7 @@ fun DesktopShell(
     val designCanUndo by viewModel.designCanUndo.collectAsStateWithLifecycle()
     val designCanRedo by viewModel.designCanRedo.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // Live system clock
     var clockText by remember { mutableStateOf("") }
@@ -202,11 +209,17 @@ fun DesktopShell(
     val effectiveMuted = if (useDynamicM3) scheme.onSurfaceVariant else shellConfig.mutedColor
     val effectiveBorder = if (useDynamicM3) scheme.outlineVariant else shellConfig.borderColor
 
+    val rootInsets = if (preferences.hideStatusBar) {
+        WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    } else {
+        WindowInsets.safeDrawing
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(effectiveShellBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(rootInsets)
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -427,7 +440,7 @@ fun DesktopShell(
                                 onSelectSession = viewModel::selectSession,
                                 onNewHostTab = viewModel::newHostTab,
                                 onCloseTab = viewModel::closeTab,
-                                onOpenSettings = { viewModel.setSettingsOpen(true) },
+                                onOpenSettings = { viewModel.openSettingsCategory(LinuxSettingsCategory.TERMINAL) },
                                 onToast = viewModel::showToast,
                                 externalInputText = terminalInputText,
                                 onExternalInputTextChange = viewModel::updateTerminalInputText,
@@ -552,94 +565,68 @@ fun DesktopShell(
                                     )
                                 }
                             }
+                            DesktopAppType.SETTINGS -> LinuxSettingsWindow(
+                                initialCategory = activeSettingsCategory,
+                                preferences = preferences,
+                                shellConfig = shellConfig,
+                                kernelSnapshot = kernelSnapshot,
+                                powerTelemetry = powerTelemetry,
+                                installedDistros = installedDistros,
+                                cacheDir = context.cacheDir,
+                                onSelectCategory = viewModel::selectSettingsCategory,
+                                onDarkThemeChange = viewModel::setDarkTheme,
+                                onHideStatusBarChange = viewModel::setHideStatusBar,
+                                onPaletteChange = viewModel::setTerminalPalette,
+                                onFontSizeChange = viewModel::setTerminalFontSize,
+                                onExtraKeysChange = viewModel::setShowExtraKeys,
+                                onAutoScrollChange = viewModel::setAutoScroll,
+                                onSaveProotPath = viewModel::setCustomProotPath,
+                                onSelectPowerMode = viewModel::setPowerProfileMode,
+                                onUpdateShellConfig = viewModel::updateShellConfig,
+                                onApplyShellPreset = viewModel::applyShellPreset,
+                                onClearHistory = viewModel::clearHistory,
+                                onClearCache = viewModel::clearAppCache,
+                                onOpenApp = viewModel::openApp,
+                                onRunProbe = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
+                                onToggleKeyboard = viewModel::togglePcKeyboard,
+                                onToast = viewModel::showToast,
+                            )
                         }
                     }
                 }
 
-                // Material 3 Elevated App Launcher Card
+                // Windows/GNOME-style Start & Search Hub (Combined / Local / Internet)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = launcherOpen,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
                         .align(if (panelAtTop) Alignment.TopStart else Alignment.BottomStart)
-                        .padding(12.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                 ) {
-                    Surface(
-                        color = effectivePanelBg,
-                        shape = RoundedCornerShape(28.dp),
-                        shadowElevation = 10.dp,
-                        tonalElevation = 6.dp,
-                        modifier = Modifier.width(288.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "Apps",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = effectiveText,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                            DesktopAppType.entries.forEach { app ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(CircleShape)
-                                        .clickable { viewModel.openApp(app) }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .background(effectiveAccentContainer),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            app.icon(),
-                                            contentDescription = null,
-                                            tint = effectiveOnAccentContainer,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        app.label,
-                                        color = effectiveText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            }
-                            HorizontalDivider(
-                                color = effectiveBorder.copy(alpha = 0.55f),
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                FilledTonalButton(
-                                    onClick = { viewModel.toggleLauncher(); viewModel.setSettingsOpen(true) },
-                                ) {
-                                    Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Settings")
-                                }
-                                TextButton(
-                                    onClick = { viewModel.toggleLauncher(); viewModel.setPowerMenuOpen(true) },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = effectiveDanger),
-                                ) {
-                                    Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Power")
-                                }
-                            }
-                        }
-                    }
+                    StartSearchHub(
+                        homeDir = viewModel.fileManager.homeDir,
+                        installedDistros = installedDistros,
+                        snippets = snippets,
+                        bookmarks = bookmarks,
+                        userLabel = if (rootReport?.status == RootStatus.ROOT_ACTIVE) "root@lincore" else "android@lincore",
+                        panelBg = effectivePanelBg,
+                        accent = effectiveAccent,
+                        accentContainer = effectiveAccentContainer,
+                        onAccentContainer = effectiveOnAccentContainer,
+                        textColor = effectiveText,
+                        mutedColor = effectiveMuted,
+                        dangerColor = effectiveDanger,
+                        onOpenApp = viewModel::openApp,
+                        onOpenSettingsCategory = viewModel::openSettingsCategory,
+                        onOpenLocalFile = viewModel::openFileInEditor,
+                        onRunCommand = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
+                        onOpenWebUrl = viewModel::openWebUrlInFirefox,
+                        onToggleKeyboard = viewModel::togglePcKeyboard,
+                        onRestart = viewModel::restartDesktop,
+                        onPowerOff = { viewModel.setPowerMenuOpen(true) },
+                        onDismiss = viewModel::toggleLauncher,
+                    )
                 }
 
                 // Material 3 Snackbar / Toast Pill
@@ -704,6 +691,11 @@ fun DesktopShell(
                 state = pcKeyboardState,
                 shellConfig = shellConfig,
                 activeTargetLabel = focusedAppLabel,
+                liveInputPreview = if (focusedAppLabel != "Code Editor" && !focusedAppLabel.contains("Display")) {
+                    terminalInputText
+                } else {
+                    ""
+                },
                 onToggleFunctionRow = viewModel::togglePcFunctionRow,
                 onToggleCtrl = viewModel::togglePcCtrl,
                 onToggleAlt = viewModel::togglePcAlt,
@@ -840,7 +832,7 @@ private fun DesktopPanel(
             ) {
                 Icon(
                     Icons.Outlined.Apps,
-                    contentDescription = "Applications",
+                    contentDescription = "Start and Search",
                     tint = accent,
                     modifier = Modifier.size(21.dp),
                 )

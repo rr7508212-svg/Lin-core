@@ -39,7 +39,7 @@ data class DesktopSessionSnapshot(
     val activeWindowId: String? = null,
     val windows: List<SavedWindowRecord> = emptyList(),
     val browserTabs: List<SavedBrowserTab> = listOf(
-        SavedBrowserTab("tab-1", "Alpine Linux", "https://alpinelinux.org/downloads/"),
+        SavedBrowserTab("tab-1", "Firefox Home", "about:firefox-home"),
     ),
     val activeBrowserTabId: String = "tab-1",
     val browserDesktopMode: Boolean = true,
@@ -132,7 +132,7 @@ object SessionPersistence {
                 activeWindowId = root.optString("activeWindowId").takeIf { it.isNotBlank() },
                 windows = windows,
                 browserTabs = bTabs.ifEmpty {
-                    listOf(SavedBrowserTab("tab-1", "Alpine Linux", "https://alpinelinux.org/downloads/"))
+                    listOf(SavedBrowserTab("tab-1", "Firefox Home", "about:firefox-home"))
                 },
                 activeBrowserTabId = root.optString("activeBrowserTabId", bTabs.firstOrNull()?.id ?: "tab-1"),
                 browserDesktopMode = root.optBoolean("browserDesktopMode", true),

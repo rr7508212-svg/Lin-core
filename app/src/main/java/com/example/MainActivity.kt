@@ -9,6 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.desktop.DesktopShell
 import com.example.ui.theme.LinCoreTheme
@@ -16,6 +19,7 @@ import com.example.ui.viewmodel.LinCoreViewModel
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LinCoreViewModel by viewModels()
+    private var hideStatusBarEnabled: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +27,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        applyStatusBarVisibility(hide = true)
         setContent {
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
 
@@ -35,6 +40,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            LaunchedEffect(prefs.hideStatusBar) {
+                hideStatusBarEnabled = prefs.hideStatusBar
+                applyStatusBarVisibility(prefs.hideStatusBar)
+            }
+
             LinCoreTheme(darkTheme = prefs.darkTheme) {
                 DesktopShell(
                     viewModel = viewModel,
@@ -43,6 +53,23 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyStatusBarVisibility(hideStatusBarEnabled)
+        }
+    }
+
+    private fun applyStatusBarVisibility(hide: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (hide) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
         }
     }
 

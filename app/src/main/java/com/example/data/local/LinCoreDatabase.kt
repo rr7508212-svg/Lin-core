@@ -70,10 +70,12 @@ abstract class LinCoreDatabase : RoomDatabase() {
         }
 
         val seedBookmarks: List<BookmarkEntity> = listOf(
+            BookmarkEntity(title = "Firefox Home", url = "about:firefox-home"),
+            BookmarkEntity(title = "DuckDuckGo", url = "https://duckduckgo.com/"),
+            BookmarkEntity(title = "Mozilla", url = "https://www.mozilla.org/en-US/firefox/"),
+            BookmarkEntity(title = "GitHub", url = "https://github.com/"),
             BookmarkEntity(title = "Alpine Downloads", url = "https://alpinelinux.org/downloads/"),
             BookmarkEntity(title = "Ubuntu Base", url = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/"),
-            BookmarkEntity(title = "GitHub", url = "https://github.com/"),
-            BookmarkEntity(title = "Kernel.org", url = "https://www.kernel.org/"),
             BookmarkEntity(title = "Arch Wiki", url = "https://wiki.archlinux.org/"),
         )
 
