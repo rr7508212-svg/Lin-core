@@ -1,0 +1,6 @@
+{
+  "name": "LinCore",
+  "description": "Run real local Linux natively on your Android device's kernel with no virtual machine or CPU emulation. Includes a live multi-tab POSIX shell, real kernel telemetry, official Linux rootfs manager, and script workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
