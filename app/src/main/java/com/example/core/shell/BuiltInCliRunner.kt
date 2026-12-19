@@ -239,7 +239,8 @@ object BuiltInCliRunner {
             add("")
             add("Linux Rootfs Status: root=${if (hasRoot) "READY" else "no"} | PRoot=${if (hasProot) "READY" else "not set"}")
             if (!hasRoot && !hasProot) {
-                add("Need full apt/apk/python3/nodejs/git/Claude Code? Open 'Distros & Root' -> Unrooted Workarounds (Termux + proot-distro).")
+                add("Run inside LinCore (no root): open 'Distros & Root' for Claude, Ubuntu VM (Codespaces w/ real sudo apt + Claude Code CLI), VS Code, Colab, StackBlitz & Photopea.")
+                add("Or for local offline Ubuntu: 'Distros & Root' -> Unrooted Workarounds (Termux + proot-distro).")
             }
         }
         return BuiltInResult(0, stdout = lines)

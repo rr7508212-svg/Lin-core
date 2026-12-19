@@ -124,13 +124,16 @@ class DownloadPipeline(
         lastPendingMeta = PendingDownloadMeta(url, destFile.name, contentDisposition, userAgent)
 
         // Prefer Android system DownloadManager for HTTP/HTTPS so multi-GB downloads keep running
-        // even when LinCore is put in the background or the screen turns off.
+        // even when LinCore is put in the background or the screen turns off, then fall back to
+        // resumable OkHttp automatically if DownloadManager rejects or fails the transfer.
         val ctx = context
         val isHttp = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
         if (ctx != null && isHttp) {
             val dmResult = enqueueSystemDownload(ctx, url, destFile.name, userAgent)
             if (dmResult != null) {
-                return@withContext dmResult
+                if (dmResult.isSuccess || cancelFlag.get() || dmResult.exceptionOrNull() is InterruptedException) {
+                    return@withContext dmResult
+                }
             }
         }
 

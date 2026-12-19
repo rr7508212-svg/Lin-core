@@ -2,13 +2,18 @@ package com.example.ui.desktop
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -178,6 +183,14 @@ fun BrowserAppWindow(
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingFileChooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        pendingFileChooser?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+        pendingFileChooser = null
+    }
 
     val isDark = androidx.compose.foundation.isSystemInDarkTheme()
     val webView = remember(webViewGeneration) {
@@ -190,6 +203,14 @@ fun BrowserAppWindow(
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.setSupportMultipleWindows(false)
+            settings.allowContentAccess = true
+            settings.allowFileAccess = false
+            settings.mediaPlaybackRequiresUserGesture = false
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cm.setAcceptThirdPartyCookies(this, true)
+            }
             if (desktopMode) settings.userAgentString = FIREFOX_LINUX_USER_AGENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
@@ -256,7 +277,10 @@ fun BrowserAppWindow(
         val observer = LifecycleEventObserver { _, event ->
             if (isWebViewDestroyed) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> runCatching { webView.onPause() }
+                Lifecycle.Event.ON_PAUSE -> runCatching {
+                    CookieManager.getInstance().flush()
+                    webView.onPause()
+                }
                 Lifecycle.Event.ON_RESUME -> runCatching { webView.onResume() }
                 else -> Unit
             }
@@ -278,6 +302,7 @@ fun BrowserAppWindow(
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                runCatching { CookieManager.getInstance().flush() }
                 if (url == "https://www.mozilla.org/" && activeTab?.url == FIREFOX_HOME_URL) {
                     activeTab?.id?.let { id -> onUpdateTab(id, "Firefox Home", FIREFOX_HOME_URL, false) }
                     return
@@ -304,12 +329,36 @@ fun BrowserAppWindow(
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 activeTab?.id?.let { id -> onUpdateTab(id, title, null, null) }
             }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                pendingFileChooser?.onReceiveValue(null)
+                pendingFileChooser = filePathCallback
+                val mimeTypes = fileChooserParams?.acceptTypes
+                    ?.filter { it.isNotBlank() }
+                    ?.toTypedArray()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: arrayOf("*/*")
+                return runCatching {
+                    fileChooserLauncher.launch(mimeTypes)
+                    true
+                }.getOrElse {
+                    pendingFileChooser?.onReceiveValue(null)
+                    pendingFileChooser = null
+                    false
+                }
+            }
         }
         webView.setDownloadListener { url, userAgent, contentDisposition, _, _ ->
             showDownloadsDrawer = true
             onDownloadFile(url, contentDisposition, userAgent)
         }
         onDispose {
+            pendingFileChooser?.onReceiveValue(null)
+            pendingFileChooser = null
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (!isWebViewDestroyed) {
                 safelyDestroyWebView(webView)

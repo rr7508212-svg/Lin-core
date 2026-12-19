@@ -25,13 +25,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Terminal
@@ -151,6 +156,9 @@ fun DistrosScreen(
 
         // Practical workarounds for unrooted phones
         if (!snapshot.isRootAvailable && !snapshot.isProotAvailable) {
+            item {
+                RunInsideLinCoreCard(onOpenWebUrl = onOpenWebUrl)
+            }
             item {
                 UnrootedWorkaroundsCard(
                     onOpenWebUrl = onOpenWebUrl,
@@ -330,6 +338,141 @@ private fun ExecutionModeCard(snapshot: KernelSnapshot) {
                 detail = if (snapshot.isProotAvailable) "Detected local binary at ${snapshot.prootPath}."
                 else "Optional unrooted rootfs launcher. Configure a local binary path in Settings.",
             )
+        }
+    }
+}
+
+@Composable
+private fun RunInsideLinCoreCard(
+    onOpenWebUrl: (String) -> Unit,
+) {
+    data class InAppTool(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val url: String,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    )
+
+    val tools = remember {
+        listOf(
+            InAppTool(
+                id = "claude",
+                title = "Claude",
+                subtitle = "Chat & coding inside LinCore",
+                url = "https://claude.ai",
+                icon = Icons.Outlined.AutoAwesome,
+            ),
+            InAppTool(
+                id = "codespaces",
+                title = "Ubuntu Linux VM (Codespaces)",
+                subtitle = "Real sudo apt, Node, Python & Claude Code CLI in a live terminal",
+                url = "https://github.com/codespaces",
+                icon = Icons.Outlined.Cloud,
+            ),
+            InAppTool(
+                id = "vscode",
+                title = "VS Code",
+                subtitle = "Full code editor window inside LinCore",
+                url = "https://vscode.dev",
+                icon = Icons.Outlined.Code,
+            ),
+            InAppTool(
+                id = "colab",
+                title = "Python Linux Shell (Colab)",
+                subtitle = "Cloud Ubuntu container with Python & !apt install",
+                url = "https://colab.research.google.com",
+                icon = Icons.Outlined.Terminal,
+            ),
+            InAppTool(
+                id = "stackblitz",
+                title = "Node.js & npm (StackBlitz)",
+                subtitle = "Live Node.js, npm & web dev terminal",
+                url = "https://stackblitz.com",
+                icon = Icons.Outlined.PlayArrow,
+            ),
+            InAppTool(
+                id = "photopea",
+                title = "Photopea",
+                subtitle = "Desktop-grade image & layer editor",
+                url = "https://www.photopea.com",
+                icon = Icons.Outlined.Brush,
+            ),
+        )
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Run Real Software Right Inside LinCore",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = "No root and no other app required — each opens directly in a LinCore Firefox window. For real sudo apt and Claude Code CLI inside LinCore, launch Ubuntu Linux VM (Codespaces).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+            )
+            tools.forEach { tool ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+                    shape = RoundedCornerShape(14.dp),
+                    onClick = { onOpenWebUrl(tool.url) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("in_app_tool_${tool.id}"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = tool.icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tool.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = tool.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInNew,
+                            contentDescription = "Open ${tool.title} in LinCore",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

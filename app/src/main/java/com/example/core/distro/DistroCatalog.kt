@@ -47,14 +47,14 @@ object DistroCatalog {
         DistroTemplate(
             id = "ubuntu-24.04",
             name = "Ubuntu Base",
-            version = "24.04.2 LTS",
+            version = "24.04.5 LTS",
             summary = "Official Canonical Ubuntu Noble base filesystem with GNU userland, systemd-free core, and apt.",
             packageManager = "apt",
             approxSizeLabel = "~29 MB",
             accentHex = 0xFFF59E0B,
             downloadUrlProvider = { abi ->
                 val arch = KernelTelemetry.mapToUbuntuArch(abi)
-                "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.2-base-$arch.tar.gz"
+                "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-$arch.tar.gz"
             },
             supportedArchLabel = { abi -> KernelTelemetry.mapToUbuntuArch(abi) },
         ),

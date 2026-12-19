@@ -86,14 +86,27 @@ class DistroManager(private val context: Context) {
 
         try {
             _installState.value = DistroInstallState.Downloading(template.id, template.name, 0L, -1L, 0L)
-            val request = Request.Builder()
+            var request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "LinCore-Android/1.0")
                 .build()
-            val call = client.newCall(request)
+            var call = client.newCall(request)
             activeCall = call
 
-            val response = call.execute()
+            var response = call.execute()
+            if (response.code == 404) {
+                response.close()
+                val fallbackUrl = resolveLatestMirrorUrl(url, template.supportedArchLabel(primaryAbi))
+                if (fallbackUrl != null && fallbackUrl != url) {
+                    request = Request.Builder()
+                        .url(fallbackUrl)
+                        .header("User-Agent", "LinCore-Android/1.0")
+                        .build()
+                    call = client.newCall(request)
+                    activeCall = call
+                    response = call.execute()
+                }
+            }
             response.use { resp ->
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Mirror returned HTTP ${resp.code} for ${template.supportedArchLabel(primaryAbi)}")
@@ -192,6 +205,13 @@ class DistroManager(private val context: Context) {
             .ifBlank { "custom-rootfs" }
         val distroId = "custom-$cleanSlug-${System.currentTimeMillis() % 10000}"
         val targetRootfs = getRootfsDir(distroId)
+        val isXz = displayName.endsWith(".xz", ignoreCase = true) ||
+            displayName.endsWith(".txz", ignoreCase = true)
+        if (isXz) {
+            val msg = "XZ-compressed archives (.tar.xz) aren't supported yet — please choose a .tar.gz, .tgz, or .tar rootfs archive."
+            _installState.value = DistroInstallState.Failed(distroId, displayName, msg)
+            return@withContext Result.failure(IllegalArgumentException(msg))
+        }
         val isGzipped = displayName.endsWith(".gz", ignoreCase = true) ||
             displayName.endsWith(".tgz", ignoreCase = true)
 
@@ -331,4 +351,38 @@ class DistroManager(private val context: Context) {
         File(rootfsDir, "root").mkdirs()
         File(rootfsDir, "tmp").mkdirs()
     }
+
+    /**
+     * When Canonical or Alpine removes an older point release (HTTP 404),
+     * inspect the official release directory index and pick the newest matching tarball.
+     */
+    private fun resolveLatestMirrorUrl(originalUrl: String, archLabel: String): String? = runCatching {
+        val dirUrl = originalUrl.substringBeforeLast('/') + "/"
+        val req = Request.Builder()
+            .url(dirUrl)
+            .header("User-Agent", "LinCore-Android/1.0")
+            .build()
+        val html = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            resp.body?.string() ?: return@runCatching null
+        }
+        val pattern = when {
+            originalUrl.contains("ubuntu-base-") ->
+                Regex("""ubuntu-base-(\d+\.\d+(?:\.\d+)?)-base-${Regex.escape(archLabel)}\.tar\.gz""")
+            originalUrl.contains("alpine-minirootfs-") ->
+                Regex("""alpine-minirootfs-(\d+\.\d+(?:\.\d+)?)-${Regex.escape(archLabel)}\.tar\.gz""")
+            else -> return@runCatching null
+        }
+        val bestMatch = pattern.findAll(html)
+            .map { it.value to it.groupValues[1] }
+            .distinctBy { it.first }
+            .maxByOrNull { (_, ver) ->
+                ver.split('.').map { p -> p.toIntOrNull() ?: 0 }.let { parts ->
+                    parts.getOrElse(0) { 0 } * 1_000_000 +
+                        parts.getOrElse(1) { 0 } * 1_000 +
+                        parts.getOrElse(2) { 0 }
+                }
+            }?.first ?: return@runCatching null
+        dirUrl + bestMatch
+    }.getOrNull()
 }
