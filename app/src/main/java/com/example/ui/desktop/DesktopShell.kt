@@ -4,12 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +40,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +70,7 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,15 +87,26 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
@@ -124,9 +143,14 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.LinCoreViewModel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Composable
 fun DesktopShell(
@@ -221,10 +245,18 @@ fun DesktopShell(
     }
 
     var contextMenu by remember { mutableStateOf<ContextMenuRequest?>(null) }
+    var lastIconMenuMs by remember { mutableStateOf(0L) }
     var showDockEditor by remember { mutableStateOf(false) }
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var canvasOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var desktopZoom by remember { mutableFloatStateOf(1f) }
+    val desktopGridState = rememberLazyGridState()
+    val desktopScope = rememberCoroutineScope()
+    val iconBoundsInCanvas = remember { mutableStateMapOf<String, Rect>() }
+    var selectedAppIds by remember { mutableStateOf(emptySet<String>()) }
+    var marqueeStart by remember { mutableStateOf<Offset?>(null) }
+    var marqueeCurrent by remember { mutableStateOf<Offset?>(null) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(androidKeyboardEnabled) {
@@ -284,36 +316,73 @@ fun DesktopShell(
     val effectiveBorder = if (useDynamicM3) scheme.outlineVariant else shellConfig.borderColor
 
     val openDesktopContextMenu: (Offset) -> Unit = { pos ->
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastIconMenuMs >= 300L) {
+        val selectedApps = DesktopAppType.entries.filter { it.id in selectedAppIds }
         contextMenu = ContextMenuRequest(
-            title = "Desktop",
-            subtitle = "Two-finger right-click menu",
+            title = if (selectedApps.isNotEmpty()) "${selectedApps.size} selected" else "Desktop",
+            subtitle = "Hold for right-click menu",
             anchorInCanvasPx = pos,
-            entries = listOf(
-                ContextMenuEntry("New File…", Icons.Outlined.NoteAdd) { showNewFileDialog = true },
-                ContextMenuEntry("New Folder…", Icons.Outlined.CreateNewFolder) { showNewFolderDialog = true },
-                ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) },
-                ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) },
-                ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) },
-                ContextMenuEntry("Linux OS & Account Setup…", Icons.Outlined.Person) { viewModel.reopenSetupWizard() },
-                ContextMenuEntry("Customize Dock Shortcuts", Icons.Outlined.Tune) { showDockEditor = true },
-                ContextMenuEntry("Add Workspace", Icons.Outlined.Add) { viewModel.addWorkspace() },
-                ContextMenuEntry("Toggle PC Keyboard", Icons.Outlined.Keyboard) { viewModel.togglePcKeyboard() },
-                ContextMenuEntry("Display & Wallpaper", Icons.Outlined.Palette) { viewModel.openSettingsCategory(LinuxSettingsCategory.DISPLAYS) },
-                ContextMenuEntry("System Settings", Icons.Outlined.Settings) { viewModel.openSettingsList() },
-                ContextMenuEntry("Power Options", Icons.Outlined.PowerSettingsNew, destructive = true) { viewModel.setPowerMenuOpen(true) },
-            ),
+            entries = buildList {
+                if (selectedApps.isNotEmpty()) {
+                    add(ContextMenuEntry("Open selected (${selectedApps.size})", Icons.Outlined.OpenInNew) {
+                        selectedApps.forEach { viewModel.openApp(it) }
+                        selectedAppIds = emptySet()
+                    })
+                    add(ContextMenuEntry("Add selected to Dock", Icons.Outlined.PushPin) {
+                        selectedApps.forEach { viewModel.addDockApp(it) }
+                        selectedAppIds = emptySet()
+                    })
+                    add(ContextMenuEntry("Clear selection", Icons.Outlined.Close) {
+                        selectedAppIds = emptySet()
+                    })
+                }
+                add(ContextMenuEntry("New File…", Icons.Outlined.NoteAdd) { showNewFileDialog = true })
+                add(ContextMenuEntry("New Folder…", Icons.Outlined.CreateNewFolder) { showNewFolderDialog = true })
+                add(ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) })
+                add(ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) })
+                add(ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) })
+                if (abs(desktopZoom - 1f) > 0.01f) {
+                    add(ContextMenuEntry("Reset zoom (${(desktopZoom * 100).roundToInt()}% → 100%)", Icons.Outlined.ZoomIn) { desktopZoom = 1f })
+                }
+                add(ContextMenuEntry("Linux OS & Account Setup…", Icons.Outlined.Person) { viewModel.reopenSetupWizard() })
+                add(ContextMenuEntry("Customize Dock Shortcuts", Icons.Outlined.Tune) { showDockEditor = true })
+                add(ContextMenuEntry("Add Workspace", Icons.Outlined.Add) { viewModel.addWorkspace() })
+                add(ContextMenuEntry("Toggle PC Keyboard", Icons.Outlined.Keyboard) { viewModel.togglePcKeyboard() })
+                add(ContextMenuEntry("Display & Wallpaper", Icons.Outlined.Palette) { viewModel.openSettingsCategory(LinuxSettingsCategory.DISPLAYS) })
+                add(ContextMenuEntry("System Settings", Icons.Outlined.Settings) { viewModel.openSettingsList() })
+                add(ContextMenuEntry("Power Options", Icons.Outlined.PowerSettingsNew, destructive = true) { viewModel.setPowerMenuOpen(true) })
+            },
         )
+        }
     }
 
     val openAppContextMenu: (DesktopAppType, Offset, Boolean) -> Unit = { app, pos, fromDock ->
+        lastIconMenuMs = android.os.SystemClock.uptimeMillis()
         val runningWin = windows.firstOrNull { it.appType == app && it.workspace == activeWorkspace }
         val isPinned = app.id in preferences.dockAppIds
+        val inMultiSelection = app.id in selectedAppIds && selectedAppIds.size > 1
         contextMenu = ContextMenuRequest(
-            title = app.label,
+            title = if (inMultiSelection) "${selectedAppIds.size} apps selected" else app.label,
             subtitle = if (runningWin != null) "Running · Workspace $activeWorkspace" else "Application",
             anchorInCanvasPx = pos,
             entries = buildList {
-                add(ContextMenuEntry("Open", Icons.Outlined.OpenInNew) { viewModel.openApp(app) })
+                if (inMultiSelection) {
+                    val selectedApps = DesktopAppType.entries.filter { it.id in selectedAppIds }
+                    add(ContextMenuEntry("Open all selected", Icons.Outlined.OpenInNew) {
+                        selectedApps.forEach { viewModel.openApp(it) }
+                        selectedAppIds = emptySet()
+                    })
+                    add(ContextMenuEntry("Add all to Dock", Icons.Outlined.PushPin) {
+                        selectedApps.forEach { viewModel.addDockApp(it) }
+                        selectedAppIds = emptySet()
+                    })
+                    add(ContextMenuEntry("Clear selection", Icons.Outlined.Close) {
+                        selectedAppIds = emptySet()
+                    })
+                } else {
+                    add(ContextMenuEntry("Open", Icons.Outlined.OpenInNew) { viewModel.openApp(app) })
+                }
                 if (runningWin != null) {
                     add(ContextMenuEntry("Minimize", Icons.Outlined.Remove) { viewModel.minimizeWindow(runningWin.id) })
                     add(ContextMenuEntry("Close window", Icons.Outlined.Close, destructive = true) {
@@ -386,91 +455,321 @@ fun DesktopShell(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onGloballyPositioned { canvasOriginInRoot = it.positionInRoot() }
-                    .desktopPointerGestures(
-                        key = "desktop_canvas",
-                        onLeftClick = {
-                            if (launcherOpen) viewModel.toggleLauncher()
-                            contextMenu = null
-                        },
-                        onRightClick = openDesktopContextMenu,
-                        allowLongPress = false,
-                        allowTwoFingerTap = true,
-                    ),
+                    .onGloballyPositioned { canvasOriginInRoot = it.positionInRoot() },
             ) {
                 val density = LocalDensity.current
                 val canvasWidthPx = with(density) { maxWidth.toPx() }
                 val canvasHeightPx = with(density) { maxHeight.toPx() }
 
-                Image(
-                    painter = painterResource(R.drawable.wallpaper_lincore_desktop_1797644291916),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // Dedicated desktop background + icon surface behind floating windows so
+                // windows receive completely untouched touch/pinch/scroll gestures.
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(effectiveShellBg.copy(alpha = shellConfig.wallpaperDimAlpha)),
-                )
+                        .desktopPointerGestures(
+                            key = "desktop_canvas",
+                            onLeftClick = {
+                                if (launcherOpen) viewModel.toggleLauncher()
+                                contextMenu = null
+                                selectedAppIds = emptySet()
+                            },
+                            onRightClick = openDesktopContextMenu,
+                            allowLongPress = true,
+                            allowTwoFingerTap = false,
+                        )
+                        // Single-finger drag = marquee box select; Two-finger pinch = zoom;
+                        // Two-finger parallel drag = scroll; Hardware wheel = scroll (Ctrl+wheel = zoom).
+                        .pointerInput(Unit) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val firstDown = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val startPos = firstDown.position
+                                var isDraggingMarquee = false
+                                var isMultiTouch = false
 
-                // Desktop Icons Grid (single tap = open, hold = right-click menu)
-                if (shellConfig.showDesktopIcons) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(shellConfig.desktopGridColumns),
+                                while (true) {
+                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Scroll) {
+                                        val delta = event.changes.firstOrNull()?.scrollDelta ?: Offset.Zero
+                                        if (delta != Offset.Zero) {
+                                            if (event.keyboardModifiers.isCtrlPressed) {
+                                                desktopZoom = (desktopZoom * (1f - delta.y * 0.1f)).coerceIn(0.75f, 1.60f)
+                                            } else {
+                                                desktopScope.launch { desktopGridState.scrollBy(delta.y * 64f) }
+                                            }
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                        if (event.changes.none { it.pressed }) break
+                                        continue
+                                    }
+
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.size >= 2) {
+                                        if (isDraggingMarquee) {
+                                            isDraggingMarquee = false
+                                            marqueeStart = null
+                                            marqueeCurrent = null
+                                        }
+                                        isMultiTouch = true
+                                        val zoomChange = event.calculateZoom()
+                                        val pan = event.calculatePan()
+                                        if (abs(zoomChange - 1f) > 0.005f) {
+                                            desktopZoom = (desktopZoom * zoomChange).coerceIn(0.75f, 1.60f)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                        if (abs(pan.y) > 0.5f) {
+                                            desktopScope.launch { desktopGridState.scrollBy(-pan.y) }
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    } else if (!isMultiTouch && pressed.size == 1) {
+                                        val current = pressed.first()
+                                        val dist = (current.position - startPos).getDistance()
+                                        if (!isDraggingMarquee && dist > touchSlop * 1.5f) {
+                                            isDraggingMarquee = true
+                                            marqueeStart = startPos
+                                            contextMenu = null
+                                            if (launcherOpen) viewModel.toggleLauncher()
+                                        }
+                                        if (isDraggingMarquee) {
+                                            marqueeCurrent = current.position
+                                            current.consume()
+                                            val s = marqueeStart ?: startPos
+                                            val e = current.position
+                                            val rect = Rect(
+                                                left = min(s.x, e.x),
+                                                top = min(s.y, e.y),
+                                                right = max(s.x, e.x),
+                                                bottom = max(s.y, e.y),
+                                            )
+                                            selectedAppIds = iconBoundsInCanvas
+                                                .filterValues { bounds -> bounds.overlaps(rect) }
+                                                .keys
+                                                .toSet()
+                                        }
+                                    }
+
+                                    if (pressed.isEmpty()) {
+                                        marqueeStart = null
+                                        marqueeCurrent = null
+                                        break
+                                    }
+                                }
+                            }
+                        },
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.wallpaper_lincore_desktop_1797644291916),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(DesktopAppType.entries, key = { it.id }) { app ->
-                            Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .desktopPointerGestures(
-                                        key = "desktop_icon_${app.id}",
-                                        onLeftClick = { viewModel.openApp(app) },
-                                        onRightClick = { pos -> openAppContextMenu(app, pos, false) },
-                                        allowLongPress = true,
-                                        allowTwoFingerTap = false,
-                                    )
-                                    .padding(vertical = 10.dp, horizontal = 6.dp)
-                                    .testTag("desktop_icon_${app.id}"),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Surface(
-                                    color = effectivePanelBg.copy(alpha = 0.92f),
-                                    shape = RoundedCornerShape(18.dp),
-                                    shadowElevation = 3.dp,
-                                    tonalElevation = 4.dp,
-                                    modifier = Modifier.size(54.dp),
+                            .background(effectiveShellBg.copy(alpha = shellConfig.wallpaperDimAlpha)),
+                    )
+
+                    // Desktop Icons Grid: tap=open, hold=right-click, drag=marquee select,
+                    // two-finger drag=scroll, pinch=zoom.
+                    if (shellConfig.showDesktopIcons) {
+                        val minTileDp = (92f * desktopZoom).coerceIn(62f, 168f).dp
+                        val iconBoxDp = (54f * desktopZoom).coerceIn(38f, 86f).dp
+                        val iconGlyphDp = (26f * desktopZoom).coerceIn(18f, 40f).dp
+                        val labelSp = (11.5f * desktopZoom).coerceIn(9.5f, 16.5f).sp
+                        val gridSpacingDp = (16f * desktopZoom).coerceIn(8f, 28f).dp
+                        LazyVerticalGrid(
+                            state = desktopGridState,
+                            userScrollEnabled = false,
+                            columns = GridCells.Adaptive(minSize = minTileDp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(gridSpacingDp),
+                            horizontalArrangement = Arrangement.spacedBy((10f * desktopZoom).coerceIn(6f, 20f).dp),
+                        ) {
+                            items(DesktopAppType.entries, key = { it.id }) { app ->
+                                val isSelected = app.id in selectedAppIds
+                                Column(
+                                    modifier = Modifier
+                                        .onGloballyPositioned { coords ->
+                                            val topLeft = coords.positionInRoot() - canvasOriginInRoot
+                                            iconBoundsInCanvas[app.id] = Rect(
+                                                offset = topLeft,
+                                                size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                                            )
+                                        }
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(if (isSelected) effectiveAccentContainer.copy(alpha = 0.48f) else Color.Transparent)
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 0.dp,
+                                            color = if (isSelected) effectiveAccent else Color.Transparent,
+                                            shape = RoundedCornerShape(20.dp),
+                                        )
+                                        .desktopPointerGestures(
+                                            key = "desktop_icon_${app.id}",
+                                            onLeftClick = {
+                                                selectedAppIds = emptySet()
+                                                viewModel.openApp(app)
+                                            },
+                                            onRightClick = { pos -> openAppContextMenu(app, pos, false) },
+                                            allowLongPress = true,
+                                            allowTwoFingerTap = false,
+                                        )
+                                        .padding(vertical = 10.dp, horizontal = 6.dp)
+                                        .testTag("desktop_icon_${app.id}"),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = app.icon(),
-                                            contentDescription = app.label,
-                                            tint = effectiveAccent,
-                                            modifier = Modifier.size(26.dp),
+                                    Surface(
+                                        color = effectivePanelBg.copy(alpha = 0.92f),
+                                        shape = RoundedCornerShape((18f * desktopZoom).coerceIn(12f, 26f).dp),
+                                        shadowElevation = 3.dp,
+                                        tonalElevation = 4.dp,
+                                        modifier = Modifier.size(iconBoxDp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = app.icon(),
+                                                contentDescription = app.label,
+                                                tint = effectiveAccent,
+                                                modifier = Modifier.size(iconGlyphDp),
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = if (isSelected) effectiveAccent else effectiveShellBg.copy(alpha = 0.56f),
+                                        shape = CircleShape,
+                                    ) {
+                                        Text(
+                                            text = app.shortLabel,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = labelSp,
+                                            color = if (isSelected) scheme.onPrimary else effectiveText,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
-                                Surface(
-                                    color = effectiveShellBg.copy(alpha = 0.56f),
-                                    shape = CircleShape,
+                            }
+                        }
+                    }
+
+                    // Live Marquee Click-and-Drag Selection Rectangle
+                    val mStart = marqueeStart
+                    val mCurrent = marqueeCurrent
+                    if (mStart != null && mCurrent != null) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val topLeft = Offset(min(mStart.x, mCurrent.x), min(mStart.y, mCurrent.y))
+                            val rectSize = Size(abs(mCurrent.x - mStart.x), abs(mCurrent.y - mStart.y))
+                            drawRoundRect(
+                                color = effectiveAccent.copy(alpha = 0.18f),
+                                topLeft = topLeft,
+                                size = rectSize,
+                                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                            )
+                            drawRoundRect(
+                                color = effectiveAccent.copy(alpha = 0.9f),
+                                topLeft = topLeft,
+                                size = rectSize,
+                                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                                style = Stroke(width = 1.5.dp.toPx()),
+                            )
+                        }
+                    }
+
+                    // Pinch Zoom Reset Pill (shown when desktop zoom != 100%)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = abs(desktopZoom - 1f) > 0.01f,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp),
+                    ) {
+                        Surface(
+                            color = effectivePanelBg.copy(alpha = 0.94f),
+                            shape = CircleShape,
+                            shadowElevation = 6.dp,
+                            tonalElevation = 6.dp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { desktopZoom = 1f }
+                                .testTag("desktop_zoom_reset_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ZoomIn,
+                                    contentDescription = "Reset desktop zoom",
+                                    tint = effectiveAccent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "${(desktopZoom * 100).roundToInt()}% · Reset",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    color = effectiveText,
+                                )
+                            }
+                        }
+                    }
+
+                    // Selection Action Bar when 1+ desktop icons are marquee-selected
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = selectedAppIds.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = if (shellConfig.showDock) 82.dp else 16.dp, start = 16.dp, end = 16.dp),
+                    ) {
+                        val selectedApps = DesktopAppType.entries.filter { it.id in selectedAppIds }
+                        Surface(
+                            color = scheme.surfaceContainerHigh,
+                            shape = CircleShape,
+                            shadowElevation = 8.dp,
+                            tonalElevation = 6.dp,
+                            modifier = Modifier.testTag("desktop_selection_bar"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "${selectedApps.size} selected",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                TextButton(
+                                    onClick = {
+                                        selectedApps.forEach { viewModel.openApp(it) }
+                                        selectedAppIds = emptySet()
+                                    },
                                 ) {
-                                    Text(
-                                        text = app.shortLabel,
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 11.5.sp,
-                                        color = effectiveText,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                                    )
+                                    Text("Open")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        selectedApps.forEach { viewModel.addDockApp(it) }
+                                        selectedAppIds = emptySet()
+                                    },
+                                ) {
+                                    Text("Dock")
+                                }
+                                IconButton(onClick = { selectedAppIds = emptySet() }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear selection", modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -638,6 +937,7 @@ fun DesktopShell(
                                 onCloseTab = viewModel::closeTab,
                                 onOpenSettings = { viewModel.openSettingsCategory(LinuxSettingsCategory.TERMINAL) },
                                 onToast = viewModel::showToast,
+                                onFontSizeChange = viewModel::setTerminalFontSize,
                                 externalInputText = terminalInputText,
                                 onExternalInputTextChange = viewModel::updateTerminalInputText,
                                 androidKeyboardEnabled = androidKeyboardEnabled,

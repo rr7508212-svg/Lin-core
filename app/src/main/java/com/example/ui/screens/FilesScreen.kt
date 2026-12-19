@@ -218,8 +218,8 @@ fun FilesScreen(
                     key = "files_empty_space_${state.currentDir?.absolutePath.orEmpty()}",
                     onLeftClick = null,
                     onRightClick = { showEmptySpaceMenu = true },
-                    allowLongPress = false,
-                    allowTwoFingerTap = true,
+                    allowLongPress = true,
+                    allowTwoFingerTap = false,
                 ),
         ) {
             when {
@@ -241,7 +241,7 @@ fun FilesScreen(
                             Text("Directory is empty", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Two-finger tap empty space or use the + icons above to create files and folders.",
+                                "Hold empty space or use the + icons above to create files and folders.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

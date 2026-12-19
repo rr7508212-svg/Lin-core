@@ -7,6 +7,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,6 +67,10 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -104,6 +112,7 @@ fun TerminalScreen(
     onCloseTab: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onToast: (String) -> Unit,
+    onFontSizeChange: ((Float) -> Unit)? = null,
     externalInputText: String? = null,
     onExternalInputTextChange: ((String) -> Unit)? = null,
     androidKeyboardEnabled: Boolean = false,
@@ -137,6 +146,16 @@ fun TerminalScreen(
 
     var ctrlArmed by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var liveFontSizeSp by remember(preferences.terminalFontSizeSp) {
+        mutableFloatStateOf(preferences.terminalFontSizeSp)
+    }
+    var showZoomBadge by remember { mutableStateOf(false) }
+    LaunchedEffect(showZoomBadge, liveFontSizeSp) {
+        if (showZoomBadge) {
+            delay(1400L)
+            showZoomBadge = false
+        }
+    }
     val listState = rememberLazyListState()
 
     val lineCount = sessionState?.lines?.size ?: 0
@@ -354,12 +373,49 @@ fun TerminalScreen(
             }
         }
 
-        // Scrollable terminal output viewport
+        // Scrollable terminal output viewport (pinch or Ctrl+wheel zooms font size)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(palette.background),
+                .background(palette.background)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var didPinch = false
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Scroll && event.keyboardModifiers.isCtrlPressed) {
+                                val dy = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                if (dy != 0f) {
+                                    val next = (liveFontSizeSp - dy * 0.8f).coerceIn(9.5f, 22f)
+                                    liveFontSizeSp = next
+                                    showZoomBadge = true
+                                    onFontSizeChange?.invoke(next)
+                                    event.changes.forEach { it.consume() }
+                                }
+                                if (event.changes.none { it.pressed }) break
+                                continue
+                            }
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (kotlin.math.abs(zoom - 1f) > 0.008f) {
+                                    didPinch = true
+                                    liveFontSizeSp = (liveFontSizeSp * zoom).coerceIn(9.5f, 22f)
+                                    showZoomBadge = true
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                            if (pressed.isEmpty()) {
+                                if (didPinch) {
+                                    onFontSizeChange?.invoke(liveFontSizeSp)
+                                }
+                                break
+                            }
+                        }
+                    }
+                },
         ) {
             SelectionContainer {
                 LazyColumn(
@@ -377,9 +433,31 @@ fun TerminalScreen(
                         TerminalLineView(
                             line = line,
                             palette = palette,
-                            fontSizeSp = preferences.terminalFontSizeSp,
+                            fontSizeSp = liveFontSizeSp,
                         )
                     }
+                }
+            }
+
+            // Transient font-size pill while pinching
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showZoomBadge,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = String.format(java.util.Locale.US, "%.1f sp", liveFontSizeSp),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                 }
             }
 

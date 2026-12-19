@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -85,12 +86,12 @@ data class ContextMenuRequest(
 )
 
 /**
- * Trackpad/mouse-style pointer gesture modifier:
- * - Single tap -> Left click (onLeftClick)
- * - Hold (long press) -> Right click when allowLongPress = true (apps, files, folders, dock items)
- * - Two-finger simultaneous tap -> Right click when allowTwoFingerTap = true (empty desktop / folder spaces)
+ * Mouse/touch-style pointer gesture modifier:
+ * - Single tap (or mouse left click) -> Left click (onLeftClick)
+ * - Hold (long press) or hardware mouse right-click -> Right click (onRightClick)
+ * - Optional two-finger tap -> Right click when allowTwoFingerTap = true
  *
- * Single-finger drags past touchSlop are not consumed so scrolling and dragging work naturally.
+ * Single-finger drags past touchSlop are not consumed so scrolling and marquee selection work naturally.
  */
 @Composable
 fun Modifier.desktopPointerGestures(
@@ -122,6 +123,19 @@ fun Modifier.desktopPointerGestures(
                 var twoFingerInitialMidpoint: Offset? = null
                 var triggeredLongPress = false
 
+                // Support physical USB/Bluetooth mouse secondary button (right-click) immediately on press
+                if (currentEvent.buttons.isSecondaryPressed) {
+                    firstDown.consume()
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onRightClick(Offset(originHolder[0] + startPos.x, originHolder[1] + startPos.y))
+                    while (true) {
+                        val drain = awaitPointerEvent(pass = pass)
+                        drain.changes.forEach { it.consume() }
+                        if (drain.changes.none { it.pressed }) break
+                    }
+                    return@awaitEachGesture
+                }
+
                 while (true) {
                     val elapsed = (android.os.SystemClock.uptimeMillis() - downTime).coerceAtLeast(0L)
                     val waitForLongPress = allowLongPress && maxPointers == 1 && !draggedFar
@@ -138,7 +152,7 @@ fun Modifier.desktopPointerGestures(
                     }
 
                     if (event == null) {
-                        // Long-press fired while single finger remained steady!
+                        // Long-press fired while single finger remained steady
                         if (allowLongPress && maxPointers == 1 && !draggedFar) {
                             triggeredLongPress = true
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -149,6 +163,20 @@ fun Modifier.desktopPointerGestures(
                                 drain.changes.forEach { it.consume() }
                                 if (drain.changes.none { it.pressed }) break
                             }
+                        }
+                        break
+                    }
+
+                    if (event.buttons.isSecondaryPressed && !triggeredLongPress) {
+                        triggeredLongPress = true
+                        val pos = event.changes.firstOrNull()?.position ?: startPos
+                        event.changes.forEach { it.consume() }
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onRightClick(Offset(originHolder[0] + pos.x, originHolder[1] + pos.y))
+                        while (true) {
+                            val drain = awaitPointerEvent(pass = pass)
+                            drain.changes.forEach { it.consume() }
+                            if (drain.changes.none { it.pressed }) break
                         }
                         break
                     }
@@ -169,7 +197,7 @@ fun Modifier.desktopPointerGestures(
                         twoFingerMidpoint = mid
                     }
 
-                    // Check drag distance for single-finger scroll / drag passthrough
+                    // Check drag distance for single-finger scroll / marquee selection passthrough
                     if (maxPointers == 1) {
                         val move = event.changes.firstOrNull { it.id == firstDown.id }
                         if (move != null) {

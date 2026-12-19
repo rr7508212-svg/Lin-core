@@ -614,9 +614,11 @@ internal fun LinuxSettingsDetailContent(
                     }
                 }
                 SettingsSectionCard("Mouse & Touch Gestures") {
-                    InfoRow("Single Tap", "Left click / open app")
-                    InfoRow("Hold (Long Press)", "Right-click menu on apps, files, folders & dock")
-                    InfoRow("Two-Finger Tap", "Right-click menu on empty desktop & folder spaces")
+                    InfoRow("Tap", "Left click / open app")
+                    InfoRow("Hold (Long Press)", "Right-click menu (apps, files & empty space)")
+                    InfoRow("Click & Drag", "Box-select multiple icons on desktop")
+                    InfoRow("Drag / 2-Finger Drag", "Scroll lists & desktop (like mouse wheel)")
+                    InfoRow("Pinch In / Out", "Zoom desktop, Terminal text & Firefox")
                     InfoRow("Back Gesture", "Close active software window")
                 }
                 SettingsSectionCard("Keyboard Shortcuts") {
@@ -764,7 +766,7 @@ internal fun LinuxSettingsDetailContent(
                         valueRange = 0.85f..1.35f,
                     )
                     Text(
-                        "All controls keep large touch targets and support single tap, hold on items, and two-finger tap on empty spaces.",
+                        "All controls keep large touch targets and support tap (left click), hold (right click), click-and-drag box select, finger-drag scroll, and pinch zoom.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
