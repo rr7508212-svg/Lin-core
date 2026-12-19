@@ -41,6 +41,8 @@ import com.example.core.shell.ShellMode
 import com.example.core.shell.TerminalSession
 import com.example.core.shellconfig.ShellConfig
 import com.example.core.shellconfig.ShellConfigEngine
+import com.example.core.remote.RemoteHostManager
+import com.example.core.remote.RemoteHostProfile
 import com.example.core.vnc.VncClient
 import com.example.core.winapps.PeInspectionReport
 import com.example.core.winapps.PeInspector
@@ -62,6 +64,8 @@ import com.example.ui.desktop.DesktopAppType
 import com.example.ui.desktop.DesktopWindow
 import com.example.ui.desktop.FIREFOX_HOME_URL
 import com.example.ui.desktop.LinuxSettingsCategory
+import com.example.ui.desktop.WindowSnapMode
+import com.example.ui.screens.WorkspaceWorkflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -103,6 +107,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     val fileManager = FileWorkspaceManager(appContext)
     val downloadPipeline = DownloadPipeline(fileManager.downloadsDir, appContext)
     val windowsAppManager = WindowsAppManager(appContext, fileManager.downloadsDir)
+    val remoteHostManager = RemoteHostManager(fileManager.homeDir)
     val vncClient = VncClient(viewModelScope)
 
     val preferences: StateFlow<UserPreferences> = preferencesManager.preferences
@@ -131,6 +136,12 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
 
     private val _windowsRunners = MutableStateFlow<List<WindowsRunnerStatus>>(emptyList())
     val windowsRunners: StateFlow<List<WindowsRunnerStatus>> = _windowsRunners.asStateFlow()
+
+    private val _remoteHosts = MutableStateFlow<List<RemoteHostProfile>>(emptyList())
+    val remoteHosts: StateFlow<List<RemoteHostProfile>> = _remoteHosts.asStateFlow()
+
+    private val _probingHostIds = MutableStateFlow<Set<String>>(emptySet())
+    val probingHostIds: StateFlow<Set<String>> = _probingHostIds.asStateFlow()
 
     // Boot State
     private val _bootState = MutableStateFlow(BootStatusUi(isBooting = true))
@@ -448,6 +459,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             }
             _windowsRunners.value = windowsAppManager.detectExternalRunners()
             _windowsFiles.value = windowsAppManager.scanInstalledWindowsFiles()
+            _remoteHosts.value = remoteHostManager.loadHosts()
             logBoot("Desktop ready (${snap.sysname} ${snap.kernelRelease})", 1.0f)
             _bootState.update { it.copy(isBooting = false, progressFraction = 1f) }
         }
@@ -1685,6 +1697,157 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         } else {
             showToast("Install Winlator or configure root/PRoot to execute ${report.fileName}")
         }
+    }
+
+    // ---- Remote & SSH Host Profiles (Real TCP Latency Probes) ----
+
+    fun addRemoteHost(profile: RemoteHostProfile) {
+        viewModelScope.launch {
+            val updated = _remoteHosts.value + profile
+            _remoteHosts.value = updated
+            remoteHostManager.saveHosts(updated)
+            showToast("Saved ${profile.name}")
+            probeRemoteHost(profile)
+        }
+    }
+
+    fun deleteRemoteHost(hostId: String) {
+        viewModelScope.launch {
+            val target = _remoteHosts.value.firstOrNull { it.id == hostId }
+            val updated = _remoteHosts.value.filterNot { it.id == hostId }
+            _remoteHosts.value = updated
+            remoteHostManager.saveHosts(updated)
+            showToast("Removed ${target?.name ?: "host"}")
+        }
+    }
+
+    fun probeRemoteHost(profile: RemoteHostProfile) {
+        viewModelScope.launch {
+            _probingHostIds.update { it + profile.id }
+            val res = remoteHostManager.probeHost(profile)
+            _probingHostIds.update { it - profile.id }
+            val updated = _remoteHosts.value.map { h ->
+                if (h.id == profile.id) h.copy(lastOnline = res.reachable, lastLatencyMs = res.latencyMs) else h
+            }
+            _remoteHosts.value = updated
+            remoteHostManager.saveHosts(updated)
+            showToast("${profile.name}: ${res.message}")
+        }
+    }
+
+    // ---- Animated Window Snapping, Auto-Tiling & One-Tap Pro Workflows ----
+
+    fun snapWindow(windowId: String, mode: WindowSnapMode) {
+        val gap = 0.012f
+        val (x, y, w, h) = when (mode) {
+            WindowSnapMode.LEFT_HALF -> listOf(gap, gap, 0.5f - gap * 1.5f, 1f - gap * 2f)
+            WindowSnapMode.RIGHT_HALF -> listOf(0.5f + gap * 0.5f, gap, 0.5f - gap * 1.5f, 1f - gap * 2f)
+            WindowSnapMode.TOP_HALF -> listOf(gap, gap, 1f - gap * 2f, 0.5f - gap * 1.5f)
+            WindowSnapMode.BOTTOM_HALF -> listOf(gap, 0.5f + gap * 0.5f, 1f - gap * 2f, 0.5f - gap * 1.5f)
+            WindowSnapMode.CENTER_LARGE -> listOf(0.06f, 0.05f, 0.88f, 0.86f)
+        }
+        _windows.update { list ->
+            list.map { win ->
+                if (win.id == windowId) {
+                    win.copy(
+                        isMaximized = false,
+                        isMinimized = false,
+                        xFraction = x,
+                        yFraction = y,
+                        widthFraction = w,
+                        heightFraction = h,
+                        zOrder = ++zCounter,
+                    )
+                } else win
+            }
+        }
+        _focusedWindowId.value = windowId
+        scheduleAutoSave()
+    }
+
+    fun tileVisibleWindows() {
+        val ws = _activeWorkspace.value
+        val active = _windows.value.filter { it.workspace == ws && !it.isMinimized }.sortedBy { it.zOrder }
+        if (active.isEmpty()) {
+            showToast("Open 2+ windows to tile them")
+            return
+        }
+        val gap = 0.012f
+        val layouts: Map<String, FloatArray> = when (active.size) {
+            1 -> mapOf(active[0].id to floatArrayOf(0.03f, 0.03f, 0.94f, 0.86f))
+            2 -> mapOf(
+                active[0].id to floatArrayOf(gap, gap, 0.5f - gap * 1.5f, 1f - gap * 2f),
+                active[1].id to floatArrayOf(0.5f + gap * 0.5f, gap, 0.5f - gap * 1.5f, 1f - gap * 2f),
+            )
+            3 -> mapOf(
+                active[0].id to floatArrayOf(gap, gap, 0.5f - gap * 1.5f, 1f - gap * 2f),
+                active[1].id to floatArrayOf(0.5f + gap * 0.5f, gap, 0.5f - gap * 1.5f, 0.5f - gap * 1.5f),
+                active[2].id to floatArrayOf(0.5f + gap * 0.5f, 0.5f + gap * 0.5f, 0.5f - gap * 1.5f, 0.5f - gap * 1.5f),
+            )
+            else -> {
+                val cols = if (active.size <= 4) 2 else 3
+                val rows = ((active.size + cols - 1) / cols)
+                val cellW = (1f - gap * (cols + 1)) / cols
+                val cellH = (1f - gap * (rows + 1)) / rows
+                active.mapIndexed { idx, win ->
+                    val r = idx / cols
+                    val c = idx % cols
+                    win.id to floatArrayOf(
+                        gap + c * (cellW + gap),
+                        gap + r * (cellH + gap),
+                        cellW,
+                        cellH,
+                    )
+                }.toMap()
+            }
+        }
+        _windows.update { list ->
+            list.map { win ->
+                val rect = layouts[win.id]
+                if (rect != null) {
+                    win.copy(
+                        isMaximized = false,
+                        isMinimized = false,
+                        xFraction = rect[0],
+                        yFraction = rect[1],
+                        widthFraction = rect[2],
+                        heightFraction = rect[3],
+                    )
+                } else win
+            }
+        }
+        showToast("Tiled ${active.size} window${if (active.size == 1) "" else "s"}")
+        scheduleAutoSave()
+    }
+
+    fun launchWorkflow(workflow: WorkspaceWorkflow) {
+        val ws = _activeWorkspace.value
+        val targetApps = when (workflow) {
+            WorkspaceWorkflow.CODING_DESK -> {
+                openWebUrlInFirefox("https://vscode.dev")
+                listOf(DesktopAppType.BROWSER, DesktopAppType.TERMINAL)
+            }
+            WorkspaceWorkflow.DEVOPS_FLEET -> listOf(
+                DesktopAppType.TERMINAL,
+                DesktopAppType.REMOTE_SSH,
+                DesktopAppType.MONITOR,
+            )
+            WorkspaceWorkflow.WINDOWS_LAB -> listOf(
+                DesktopAppType.WIN_APPS,
+                DesktopAppType.FILES,
+            )
+            WorkspaceWorkflow.CREATOR_STUDIO -> listOf(
+                DesktopAppType.UI_STUDIO,
+                DesktopAppType.EDITOR,
+            )
+        }
+        // Minimize other windows on this workspace so the launched desk feels crisp & focused
+        _windows.update { list ->
+            list.map { w -> if (w.workspace == ws) w.copy(isMinimized = w.appType !in targetApps, isMaximized = false) else w }
+        }
+        targetApps.forEach { app -> openApp(app) }
+        tileVisibleWindows()
+        showToast("Launched ${workflow.title}")
     }
 
     override fun onCleared() {

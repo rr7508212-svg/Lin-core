@@ -144,6 +144,8 @@ import com.example.core.winapps.PeInspector
 import com.example.ui.screens.DistrosScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.KernelScreen
+import com.example.ui.screens.ProHubScreen
+import com.example.ui.screens.RemoteSshScreen
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.TerminalScreen
 import com.example.ui.screens.WinAppsScreen
@@ -202,6 +204,8 @@ fun DesktopShell(
     val windowsFiles by viewModel.windowsFiles.collectAsStateWithLifecycle()
     val windowsDownloadState by viewModel.windowsDownloadState.collectAsStateWithLifecycle()
     val windowsRunners by viewModel.windowsRunners.collectAsStateWithLifecycle()
+    val remoteHosts by viewModel.remoteHosts.collectAsStateWithLifecycle()
+    val probingHostIds by viewModel.probingHostIds.collectAsStateWithLifecycle()
     val uiStudioDraftJson by viewModel.uiStudioDraftJson.collectAsStateWithLifecycle()
     val designDocument by viewModel.designDocument.collectAsStateWithLifecycle()
     val designCanUndo by viewModel.designCanUndo.collectAsStateWithLifecycle()
@@ -328,7 +332,10 @@ fun DesktopShell(
                 add(ContextMenuEntry("New File…", Icons.Outlined.NoteAdd) { showNewFileDialog = true })
                 add(ContextMenuEntry("New Folder…", Icons.Outlined.CreateNewFolder) { showNewFolderDialog = true })
                 add(ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) })
+                add(ContextMenuEntry("Remote & SSH Hosts", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.REMOTE_SSH) })
                 add(ContextMenuEntry("Open Windows Apps", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.WIN_APPS) })
+                add(ContextMenuEntry("Pro Studio & Workflows", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.PRO_HUB) })
+                add(ContextMenuEntry("Tile Open Windows", Icons.Outlined.CropSquare) { viewModel.tileVisibleWindows() })
                 add(ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) })
                 add(ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) })
                 if (abs(desktopZoom - 1f) > 0.01f) {
@@ -955,6 +962,11 @@ fun DesktopShell(
                                             if (win.isMaximized) "Restore" else "Maximize",
                                             Icons.Outlined.CropSquare,
                                         ) { viewModel.toggleMaximizeWindow(win.id) },
+                                        ContextMenuEntry("Snap Left 50%", Icons.Outlined.OpenInNew) { viewModel.snapWindow(win.id, WindowSnapMode.LEFT_HALF) },
+                                        ContextMenuEntry("Snap Right 50%", Icons.Outlined.OpenInNew) { viewModel.snapWindow(win.id, WindowSnapMode.RIGHT_HALF) },
+                                        ContextMenuEntry("Snap Top 50%", Icons.Outlined.OpenInNew) { viewModel.snapWindow(win.id, WindowSnapMode.TOP_HALF) },
+                                        ContextMenuEntry("Snap Bottom 50%", Icons.Outlined.OpenInNew) { viewModel.snapWindow(win.id, WindowSnapMode.BOTTOM_HALF) },
+                                        ContextMenuEntry("Tile All Windows", Icons.Outlined.Apps) { viewModel.tileVisibleWindows() },
                                         if (isPinned) {
                                             ContextMenuEntry("Remove from Dock", Icons.Outlined.DeleteOutline) { viewModel.removeDockApp(win.appType) }
                                         } else {
@@ -1111,6 +1123,25 @@ fun DesktopShell(
                                 onDeleteFile = viewModel::deleteWindowsFile,
                                 onOpenWebUrl = viewModel::openWebUrlInFirefox,
                                 onToast = viewModel::showToast,
+                            )
+                            DesktopAppType.REMOTE_SSH -> RemoteSshScreen(
+                                hosts = remoteHosts,
+                                probingHostIds = probingHostIds,
+                                onAddHost = viewModel::addRemoteHost,
+                                onDeleteHost = viewModel::deleteRemoteHost,
+                                onProbeHost = viewModel::probeRemoteHost,
+                                onRunCommand = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
+                                onOpenWebUrl = viewModel::openWebUrlInFirefox,
+                                onToast = viewModel::showToast,
+                            )
+                            DesktopAppType.PRO_HUB -> ProHubScreen(
+                                onLaunchWorkflow = viewModel::launchWorkflow,
+                                onTileAllWindows = viewModel::tileVisibleWindows,
+                                onOpenRemoteSsh = { viewModel.openApp(DesktopAppType.REMOTE_SSH) },
+                                onOpenWinApps = { viewModel.openApp(DesktopAppType.WIN_APPS) },
+                                onNotifyProWaitlist = {
+                                    viewModel.showToast("Ready for Google Play Billing — all Pro tools unlocked in preview")
+                                },
                             )
                             DesktopAppType.VNC -> VncAppWindow(
                                 vncClient = viewModel.vncClient,

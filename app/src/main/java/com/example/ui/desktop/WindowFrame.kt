@@ -145,15 +145,45 @@ fun FloatingWindowFrame(
     // so dragging never triggers recomposition or relayout of the window content.
     val dragDxState = remember(window.id, window.xFraction) { mutableFloatStateOf(0f) }
     val dragDyState = remember(window.id, window.yFraction) { mutableFloatStateOf(0f) }
+    var lastDragEndMs by remember(window.id) { mutableStateOf(0L) }
     var resizeDwPx by remember(window.id, window.widthFraction) { mutableFloatStateOf(0f) }
     var resizeDhPx by remember(window.id, window.heightFraction) { mutableFloatStateOf(0f) }
 
-    val minWinWPx = with(density) { 210.dp.toPx() }
-    val minWinHPx = with(density) { 180.dp.toPx() }
-    val normalW = (canvasWidthPx * window.widthFraction + resizeDwPx).coerceAtLeast(minWinWPx)
-    val normalH = (canvasHeightPx * window.heightFraction + resizeDhPx).coerceAtLeast(minWinHPx)
-    val normalX = (canvasWidthPx * window.xFraction).coerceIn(0f, (canvasWidthPx - normalW).coerceAtLeast(0f))
-    val normalY = (canvasHeightPx * window.yFraction).coerceIn(0f, (canvasHeightPx - normalH).coerceAtLeast(0f))
+    val animX by animateFloatAsState(
+        targetValue = window.xFraction,
+        animationSpec = if (android.os.SystemClock.uptimeMillis() - lastDragEndMs < 200L) {
+            androidx.compose.animation.core.snap()
+        } else {
+            LinCoreMotion.SmoothSpring
+        },
+        label = "win_x_${window.id}",
+    )
+    val animY by animateFloatAsState(
+        targetValue = window.yFraction,
+        animationSpec = if (android.os.SystemClock.uptimeMillis() - lastDragEndMs < 200L) {
+            androidx.compose.animation.core.snap()
+        } else {
+            LinCoreMotion.SmoothSpring
+        },
+        label = "win_y_${window.id}",
+    )
+    val animW by animateFloatAsState(
+        targetValue = window.widthFraction,
+        animationSpec = LinCoreMotion.SmoothSpring,
+        label = "win_w_${window.id}",
+    )
+    val animH by animateFloatAsState(
+        targetValue = window.heightFraction,
+        animationSpec = LinCoreMotion.SmoothSpring,
+        label = "win_h_${window.id}",
+    )
+
+    val minWinWPx = with(density) { 180.dp.toPx() }
+    val minWinHPx = with(density) { 150.dp.toPx() }
+    val normalW = (canvasWidthPx * animW + resizeDwPx).coerceAtLeast(minWinWPx)
+    val normalH = (canvasHeightPx * animH + resizeDhPx).coerceAtLeast(minWinHPx)
+    val normalX = (canvasWidthPx * animX).coerceIn(0f, (canvasWidthPx - normalW).coerceAtLeast(0f))
+    val normalY = (canvasHeightPx * animY).coerceIn(0f, (canvasHeightPx - normalH).coerceAtLeast(0f))
 
     val winW = lerp(normalW, canvasWidthPx, maxProgress)
     val winH = lerp(normalH, canvasHeightPx, maxProgress)
@@ -241,6 +271,7 @@ fun FloatingWindowFrame(
                                     },
                                     onDragEnd = {
                                         if (!window.isMaximized && canvasWidthPx > 0f && canvasHeightPx > 0f) {
+                                            lastDragEndMs = android.os.SystemClock.uptimeMillis()
                                             val dx = dragDxState.floatValue / canvasWidthPx
                                             val dy = dragDyState.floatValue / canvasHeightPx
                                             dragDxState.floatValue = 0f

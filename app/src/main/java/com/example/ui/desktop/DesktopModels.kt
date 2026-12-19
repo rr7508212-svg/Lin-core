@@ -3,6 +3,7 @@ package com.example.ui.desktop
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Layers
@@ -12,7 +13,16 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Window
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.ui.graphics.vector.ImageVector
+
+enum class WindowSnapMode(val label: String) {
+    LEFT_HALF("Snap Left"),
+    RIGHT_HALF("Snap Right"),
+    TOP_HALF("Snap Top"),
+    BOTTOM_HALF("Snap Bottom"),
+    CENTER_LARGE("Center Focus"),
+}
 
 enum class DesktopAppType(
     val id: String,
@@ -28,6 +38,8 @@ enum class DesktopAppType(
     MONITOR("monitor", "System Monitor", "Monitor", 0.90f, 0.70f),
     DISTROS("distros", "Distros & Root", "Distros", 0.94f, 0.76f),
     WIN_APPS("win_apps", "Windows Apps", "WinApps", 0.94f, 0.78f),
+    REMOTE_SSH("remote_ssh", "Remote & SSH", "SSH", 0.92f, 0.76f),
+    PRO_HUB("pro_hub", "Pro Studio", "Pro", 0.94f, 0.78f),
     VNC("vnc", "Local Display", "Display", 0.96f, 0.74f),
     UI_STUDIO("ui_studio", "UI Studio", "UI Studio", 0.95f, 0.78f),
     ROOT_GUIDE("root_guide", "Root Assistant", "Root Guide", 0.94f, 0.76f),
@@ -41,6 +53,8 @@ enum class DesktopAppType(
         MONITOR -> Icons.Outlined.Memory
         DISTROS -> Icons.Outlined.Layers
         WIN_APPS -> Icons.Outlined.Window
+        REMOTE_SSH -> Icons.Outlined.Dns
+        PRO_HUB -> Icons.Outlined.WorkspacePremium
         VNC -> Icons.Outlined.DesktopWindows
         UI_STUDIO -> Icons.Outlined.Palette
         ROOT_GUIDE -> Icons.Outlined.Security
