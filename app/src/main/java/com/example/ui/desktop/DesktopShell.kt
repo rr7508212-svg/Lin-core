@@ -158,8 +158,6 @@ fun DesktopShell(
     onPowerOffRemoveTask: () -> Unit,
 ) {
     val boot by viewModel.bootState.collectAsStateWithLifecycle()
-    val setupComplete by viewModel.setupComplete.collectAsStateWithLifecycle()
-    val setupWizardReopened by viewModel.setupWizardReopened.collectAsStateWithLifecycle()
     val shellConfig by viewModel.shellConfig.collectAsStateWithLifecycle()
     val windows by viewModel.windows.collectAsStateWithLifecycle()
     val activeWorkspace by viewModel.activeWorkspace.collectAsStateWithLifecycle()
@@ -209,31 +207,6 @@ fun DesktopShell(
 
     if (boot.isBooting) {
         BootSequenceScreen(boot = boot, modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
-        return
-    }
-
-    if (!setupComplete || setupWizardReopened) {
-        FirstRunSetupWizard(
-            rootReport = rootReport,
-            initialUsername = preferences.linuxUsername,
-            initialDisplayName = preferences.linuxDisplayName,
-            initialHostname = preferences.linuxHostname,
-            initialDistroId = preferences.selectedDistroId,
-            initialPresetId = shellConfig.presetId,
-            onComplete = { preset, openRootGuide, username, displayName, hostname, selectedDistroId, localArchiveUri ->
-                viewModel.completeFirstRunSetup(
-                    presetId = preset,
-                    openRootGuide = openRootGuide,
-                    username = username,
-                    displayName = displayName,
-                    hostname = hostname,
-                    selectedDistroId = selectedDistroId,
-                    localArchiveUri = localArchiveUri,
-                )
-            },
-            onCancel = if (setupWizardReopened) { { viewModel.cancelReopenedSetupWizard() } } else null,
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-        )
         return
     }
 
@@ -345,7 +318,6 @@ fun DesktopShell(
                 if (abs(desktopZoom - 1f) > 0.01f) {
                     add(ContextMenuEntry("Reset zoom (${(desktopZoom * 100).roundToInt()}% → 100%)", Icons.Outlined.ZoomIn) { desktopZoom = 1f })
                 }
-                add(ContextMenuEntry("Linux OS & Account Setup…", Icons.Outlined.Person) { viewModel.reopenSetupWizard() })
                 add(ContextMenuEntry("Customize Dock Shortcuts", Icons.Outlined.Tune) { showDockEditor = true })
                 add(ContextMenuEntry("Add Workspace", Icons.Outlined.Add) { viewModel.addWorkspace() })
                 add(ContextMenuEntry("Toggle PC Keyboard", Icons.Outlined.Keyboard) { viewModel.togglePcKeyboard() })
@@ -1110,8 +1082,6 @@ fun DesktopShell(
                                 onClearCache = viewModel::clearAppCache,
                                 onOpenApp = viewModel::openApp,
                                 onOpenDockEditor = { showDockEditor = true },
-                                onSaveLinuxAccount = viewModel::saveLinuxAccount,
-                                onOpenSetupWizard = viewModel::reopenSetupWizard,
                                 onRunProbe = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
                                 onToggleKeyboard = viewModel::togglePcKeyboard,
                                 onToast = viewModel::showToast,

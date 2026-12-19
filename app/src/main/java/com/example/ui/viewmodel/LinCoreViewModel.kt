@@ -118,15 +118,9 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     val installState: StateFlow<DistroInstallState> = distroManager.installState
     val downloadState: StateFlow<BrowserDownloadState> = downloadPipeline.state
 
-    // Boot & First-Run Setup
+    // Boot State
     private val _bootState = MutableStateFlow(BootStatusUi(isBooting = true))
     val bootState: StateFlow<BootStatusUi> = _bootState.asStateFlow()
-
-    private val _setupComplete = MutableStateFlow(false)
-    val setupComplete: StateFlow<Boolean> = _setupComplete.asStateFlow()
-
-    private val _setupWizardReopened = MutableStateFlow(false)
-    val setupWizardReopened: StateFlow<Boolean> = _setupWizardReopened.asStateFlow()
 
     // Desktop Shell Config (hot-reloadable ~/.config/lincore/shell.json)
     private val _shellConfig = MutableStateFlow(ShellConfig.WorkstationDefault)
@@ -347,7 +341,6 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             logBoot("Restoring saved on-device session…", 0.88f)
             val saved = SessionPersistence.load(fileManager.homeDir)
             if (saved != null) {
-                _setupComplete.value = saved.setupComplete
                 _workspaceCount.value = saved.workspaceCount.coerceIn(1, 8)
                 _activeWorkspace.value = saved.activeWorkspace.coerceIn(1, _workspaceCount.value)
                 _completedRootSteps.value = saved.completedRootSteps
@@ -414,8 +407,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 shellManager.ensureDefaultSession(snap)
                 refreshFiles(fileManager.homeDir)
-                _setupComplete.value = false
-                // Default welcome terminal window ready when user finishes setup
+                // Open Terminal by default on first launch
                 openApp(DesktopAppType.TERMINAL)
             }
 
@@ -445,60 +437,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // ---- Setup Wizard ----
-
-    fun completeFirstRunSetup(
-        presetId: String,
-        openRootGuide: Boolean,
-        username: String = "",
-        displayName: String = "",
-        hostname: String = "lincore",
-        selectedDistroId: String? = null,
-        localArchiveUri: Uri? = null,
-    ) {
-        val cleanUser = username.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").ifBlank { "user" }
-        val cleanHost = hostname.trim().lowercase().replace(Regex("[^a-z0-9-]"), "").ifBlank { "lincore" }
-        shellManager.updateIdentity(cleanUser, cleanHost)
-
-        val cfg = ShellConfig.forPreset(presetId)
-        _shellConfig.value = cfg
-        viewModelScope.launch(Dispatchers.IO) {
-            preferencesManager.saveLinuxAccount(cleanUser, displayName, cleanHost)
-            preferencesManager.setSelectedDistroId(selectedDistroId.orEmpty())
-            ShellConfigEngine.save(fileManager.homeDir, cfg)
-        }
-        _setupWizardReopened.value = false
-        _setupComplete.value = true
-
-        when {
-            localArchiveUri != null -> {
-                openApp(DesktopAppType.DISTROS)
-                importLocalRootfs(localArchiveUri)
-                showToast("Account saved ($cleanUser@$cleanHost) — importing OS archive…")
-            }
-            !selectedDistroId.isNullOrBlank() -> {
-                val tpl = DistroCatalog.findById(selectedDistroId)
-                if (tpl != null) {
-                    openApp(DesktopAppType.DISTROS)
-                    installDistro(tpl)
-                    showToast("Account saved ($cleanUser@$cleanHost) — installing ${tpl.name}…")
-                }
-            }
-            openRootGuide -> openApp(DesktopAppType.ROOT_GUIDE)
-            _windows.value.isEmpty() -> openApp(DesktopAppType.TERMINAL)
-            else -> showToast("Saved local account: $cleanUser@$cleanHost")
-        }
-        scheduleAutoSave()
-    }
-
-    fun reopenSetupWizard() {
-        _launcherOpen.value = false
-        _setupWizardReopened.value = true
-    }
-
-    fun cancelReopenedSetupWizard() {
-        _setupWizardReopened.value = false
-    }
+    // ---- Local Linux Identity ----
 
     fun saveLinuxAccount(username: String, displayName: String, hostname: String) {
         val cleanUser = username.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").ifBlank { "user" }
@@ -956,7 +895,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         val snap = DesktopSessionSnapshot(
-            setupComplete = _setupComplete.value,
+            setupComplete = true,
             activeWorkspace = _activeWorkspace.value,
             workspaceCount = _workspaceCount.value,
             activeWindowId = _focusedWindowId.value,

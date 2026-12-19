@@ -10,7 +10,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
@@ -25,12 +24,6 @@ enum class LinuxSettingsCategory(
     val subtitle: String,
     val keywords: List<String>,
 ) {
-    ACCOUNT(
-        "account",
-        "Account & Linux OS",
-        "Local user account, hostname & distro rootfs",
-        listOf("account", "user", "username", "login", "profile", "hostname", "os", "linux", "distro", "rootfs", "iso", "ubuntu", "alpine", "setup"),
-    ),
     NETWORK(
         "network",
         "Network Status",
@@ -123,7 +116,6 @@ enum class LinuxSettingsCategory(
     );
 
     fun icon(): ImageVector = when (this) {
-        ACCOUNT -> Icons.Outlined.Person
         NETWORK -> Icons.Outlined.Wifi
         BLUETOOTH -> Icons.Outlined.Bluetooth
         APPEARANCE -> Icons.Outlined.Palette
