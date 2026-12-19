@@ -20,7 +20,10 @@ data class UserPreferences(
     val customProotPath: String = "",
     val powerProfileMode: String = "adaptive",
     val hideStatusBar: Boolean = true,
+    val dockAppIds: List<String> = DEFAULT_DOCK_APP_IDS,
 )
+
+val DEFAULT_DOCK_APP_IDS = listOf("files", "browser", "terminal", "editor", "ui_studio", "distros")
 
 class PreferencesManager(private val context: Context) {
     companion object {
@@ -32,9 +35,18 @@ class PreferencesManager(private val context: Context) {
         private val KEY_PROOT_PATH = stringPreferencesKey("custom_proot_path")
         private val KEY_POWER_MODE = stringPreferencesKey("power_profile_mode")
         private val KEY_HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
+        private val KEY_DOCK_APP_IDS = stringPreferencesKey("dock_app_ids")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        val rawDock = prefs[KEY_DOCK_APP_IDS]
+        val parsedDock = if (rawDock == null) {
+            DEFAULT_DOCK_APP_IDS
+        } else if (rawDock.isBlank()) {
+            emptyList()
+        } else {
+            rawDock.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        }
         UserPreferences(
             darkTheme = prefs[KEY_DARK_THEME] ?: true,
             terminalPaletteId = prefs[KEY_PALETTE] ?: "obsidian",
@@ -44,6 +56,7 @@ class PreferencesManager(private val context: Context) {
             customProotPath = prefs[KEY_PROOT_PATH] ?: "",
             powerProfileMode = prefs[KEY_POWER_MODE] ?: "adaptive",
             hideStatusBar = prefs[KEY_HIDE_STATUS_BAR] ?: true,
+            dockAppIds = parsedDock,
         )
     }
 
@@ -77,5 +90,9 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setHideStatusBar(hide: Boolean) {
         context.dataStore.edit { it[KEY_HIDE_STATUS_BAR] = hide }
+    }
+
+    suspend fun setDockAppIds(ids: List<String>) {
+        context.dataStore.edit { it[KEY_DOCK_APP_IDS] = ids.distinct().joinToString(",") }
     }
 }

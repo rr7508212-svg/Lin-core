@@ -495,33 +495,6 @@ fun BrowserAppWindow(
             }
         }
 
-        // Bookmarks bar
-        if (bookmarks.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(scheme.surfaceContainerLow)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                bookmarks.take(8).forEach { bm ->
-                    Surface(
-                        color = scheme.surfaceContainerHigh,
-                        shape = CircleShape,
-                        modifier = Modifier.clickable { navigateTo(bm.url) },
-                    ) {
-                        Text(
-                            text = bm.title,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-            }
-        }
-
         if (progress in 1..99) {
             LinearProgressIndicator(
                 progress = { progress / 100f },

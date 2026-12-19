@@ -133,6 +133,7 @@ fun StartSearchHub(
     dangerColor: Color,
     onOpenApp: (DesktopAppType) -> Unit,
     onOpenSettingsCategory: (LinuxSettingsCategory) -> Unit,
+    onOpenAllSettings: () -> Unit = { onOpenSettingsCategory(LinuxSettingsCategory.NETWORK) },
     onOpenLocalFile: (File) -> Unit,
     onRunCommand: (String) -> Unit,
     onOpenWebUrl: (String) -> Unit,
@@ -644,7 +645,7 @@ fun StartSearchHub(
                 }
                 Spacer(Modifier.weight(1f))
                 IconButton(
-                    onClick = { onOpenSettingsCategory(LinuxSettingsCategory.NETWORK) },
+                    onClick = onOpenAllSettings,
                     modifier = Modifier.testTag("start_hub_settings_button"),
                 ) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Linux Settings", tint = textColor, modifier = Modifier.size(20.dp))

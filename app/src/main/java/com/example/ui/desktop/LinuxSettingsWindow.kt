@@ -63,7 +63,8 @@ import java.io.File
 
 @Composable
 fun LinuxSettingsWindow(
-    initialCategory: LinuxSettingsCategory,
+    initialCategory: LinuxSettingsCategory?,
+    openToDetailToken: Int = 0,
     preferences: UserPreferences,
     shellConfig: ShellConfig,
     kernelSnapshot: KernelSnapshot,
@@ -84,6 +85,7 @@ fun LinuxSettingsWindow(
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
     onOpenApp: (DesktopAppType) -> Unit,
+    onOpenDockEditor: () -> Unit = {},
     onRunProbe: (String) -> Unit,
     onToggleKeyboard: () -> Unit,
     onToast: (String) -> Unit,
@@ -91,13 +93,18 @@ fun LinuxSettingsWindow(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var selectedCategory by remember { mutableStateOf(initialCategory ?: LinuxSettingsCategory.NETWORK) }
     var searchQuery by remember { mutableStateOf("") }
-    var compactShowDetail by remember(initialCategory) { mutableStateOf(false) }
+    // On compact phones, start on the full category list unless a specific category was explicitly requested.
+    var compactShowDetail by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialCategory) {
-        selectedCategory = initialCategory
-        compactShowDetail = true
+    LaunchedEffect(initialCategory, openToDetailToken) {
+        if (initialCategory != null) {
+            selectedCategory = initialCategory
+            compactShowDetail = true
+        } else {
+            compactShowDetail = false
+        }
     }
 
     val filteredCategories = remember(searchQuery) {
@@ -183,6 +190,7 @@ fun LinuxSettingsWindow(
                         onClearHistory = onClearHistory,
                         onClearCache = onClearCache,
                         onOpenApp = onOpenApp,
+                        onOpenDockEditor = onOpenDockEditor,
                         onRunProbe = onRunProbe,
                         onToggleKeyboard = onToggleKeyboard,
                         onCopyDiagnostics = ::copyDiagnostics,
@@ -198,7 +206,15 @@ fun LinuxSettingsWindow(
                         .padding(12.dp),
                 ) {
                     SettingsSearchBar(query = searchQuery, onQueryChange = { searchQuery = it })
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
+                    LiveConnectionSummaryBanner(
+                        onClick = {
+                            selectedCategory = LinuxSettingsCategory.NETWORK
+                            onSelectCategory(LinuxSettingsCategory.NETWORK)
+                            compactShowDetail = true
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(filteredCategories, key = { it.id }) { cat ->
                             SettingsCategoryRow(
@@ -265,6 +281,7 @@ fun LinuxSettingsWindow(
                             onClearHistory = onClearHistory,
                             onClearCache = onClearCache,
                             onOpenApp = onOpenApp,
+                            onOpenDockEditor = onOpenDockEditor,
                             onRunProbe = onRunProbe,
                             onToggleKeyboard = onToggleKeyboard,
                             onCopyDiagnostics = ::copyDiagnostics,

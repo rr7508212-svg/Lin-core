@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
@@ -15,8 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.SignalCellularAlt
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import com.example.core.kernel.KernelSnapshot
 import com.example.core.kernel.formatBytes
 import com.example.core.kernel.formatKb
@@ -67,14 +74,154 @@ import com.example.data.local.UserPreferences
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.TerminalPalettes
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+internal data class PhoneNetworkStatus(
+    val transportLabel: String = "Offline",
+    val isWifi: Boolean = false,
+    val isCellular: Boolean = false,
+    val hasInternet: Boolean = false,
+    val isVpn: Boolean = false,
+    val interfaceName: String = "none",
+    val ipv4Address: String = "—",
+    val downstreamKbps: Int = 0,
+)
+
+private fun readPhoneNetworkStatus(context: Context): PhoneNetworkStatus {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return PhoneNetworkStatus()
+    val network = cm.activeNetwork ?: return PhoneNetworkStatus()
+    val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return PhoneNetworkStatus()
+    val linkProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
+
+    val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    val isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+    val isEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    val isVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+    val label = when {
+        isWifi -> "Wi-Fi"
+        isCellular -> "Cellular Data"
+        isEthernet -> "Ethernet"
+        isVpn -> "VPN"
+        else -> "Connected"
+    }
+
+    val iface = linkProps?.interfaceName ?: "auto"
+    val ipv4 = linkProps?.linkAddresses
+        ?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }
+        ?.address?.hostAddress
+        ?: runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList()
+                ?.firstOrNull { it.isUp && !it.isLoopback && it.name == iface }
+                ?.inetAddresses?.toList()
+                ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+                ?.hostAddress
+        }.getOrNull()
+        ?: "—"
+
+    return PhoneNetworkStatus(
+        transportLabel = label,
+        isWifi = isWifi,
+        isCellular = isCellular,
+        hasInternet = hasInternet || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        isVpn = isVpn,
+        interfaceName = iface,
+        ipv4Address = ipv4,
+        downstreamKbps = caps.linkDownstreamBandwidthKbps.coerceAtLeast(0),
+    )
+}
+
+@Composable
+internal fun rememberPhoneNetworkStatus(): PhoneNetworkStatus {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf(readPhoneNetworkStatus(context)) }
+
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                status = readPhoneNetworkStatus(context)
+            }
+
+            override fun onLost(network: Network) {
+                status = readPhoneNetworkStatus(context)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                status = readPhoneNetworkStatus(context)
+            }
+        }
+        runCatching {
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm?.registerNetworkCallback(req, callback)
+        }
+        onDispose {
+            runCatching { cm?.unregisterNetworkCallback(callback) }
+        }
+    }
+
+    return status
+}
+
+@Composable
+internal fun LiveConnectionSummaryBanner(onClick: () -> Unit) {
+    val net = rememberPhoneNetworkStatus()
+    val scheme = MaterialTheme.colorScheme
+    val icon = when {
+        net.isWifi -> Icons.Outlined.Wifi
+        net.isCellular -> Icons.Outlined.SignalCellularAlt
+        else -> Icons.Outlined.WifiOff
+    }
+    val tint = if (net.hasInternet) scheme.primary else scheme.onSurfaceVariant
+    val bg = if (net.hasInternet) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainerHigh
+
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (net.hasInternet) "Connected via ${net.transportLabel}" else "Offline",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = if (net.hasInternet) "Using your phone's internet automatically · ${net.ipv4Address}" else "Connect to Wi-Fi or cellular on your phone",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 internal fun openAndroidSettings(context: Context, action: String, onToast: (String) -> Unit) {
     runCatching {
-        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val intent = Intent(action).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (action == Settings.ACTION_APP_NOTIFICATION_SETTINGS) {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        }
+        context.startActivity(intent)
     }.onFailure {
         runCatching {
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -107,6 +254,7 @@ internal fun LinuxSettingsDetailContent(
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
     onOpenApp: (DesktopAppType) -> Unit,
+    onOpenDockEditor: () -> Unit = {},
     onRunProbe: (String) -> Unit,
     onToggleKeyboard: () -> Unit,
     onCopyDiagnostics: () -> Unit,
@@ -118,27 +266,26 @@ internal fun LinuxSettingsDetailContent(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (category) {
             LinuxSettingsCategory.NETWORK -> {
-                val cm = remember { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
-                val activeCaps = remember(cm) {
-                    runCatching { cm?.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
-                }
-                val connLabel = when {
-                    activeCaps == null -> "Offline"
-                    activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi Connected"
-                    activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile Data Connected"
-                    activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet Connected"
-                    activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN Active"
-                    else -> "Connected"
-                }
-                val hasInternet = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                SettingsSectionCard("Connection Status") {
-                    InfoRow("Link State", connLabel)
-                    InfoRow("Internet", if (hasInternet) "Available" else "Limited / Offline")
+                val net = rememberPhoneNetworkStatus()
+                SettingsSectionCard("Phone Internet Status (Automatic)") {
+                    Text(
+                        "LinCore automatically uses your phone's active Wi-Fi or cellular data connection — no separate data setup needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    InfoRow("Connection", if (net.hasInternet) "${net.transportLabel} (Online)" else "Offline")
+                    InfoRow("VPN", if (net.isVpn) "Active" else "Off")
+                    InfoRow("Interface", net.interfaceName)
+                    InfoRow("Local IPv4", net.ipv4Address)
+                    if (net.downstreamKbps > 0) {
+                        val mbps = net.downstreamKbps / 1000.0
+                        InfoRow("Link Capacity", String.format(Locale.US, "~%.1f Mbps", mbps))
+                    }
                     InfoRow("Default DNS", "1.1.1.1 / 8.8.8.8 (chroot resolv.conf)")
                 }
-                SettingsActionRow("Open Wi-Fi Settings") { openAndroidSettings(context, Settings.ACTION_WIFI_SETTINGS, onToast) }
-                SettingsActionRow("Network & Hotspot Settings") { openAndroidSettings(context, Settings.ACTION_WIRELESS_SETTINGS, onToast) }
-                SettingsActionRow("Data Usage Settings") { openAndroidSettings(context, Settings.ACTION_DATA_USAGE_SETTINGS, onToast) }
+                SettingsActionRow("Open Phone Wi-Fi Settings") { openAndroidSettings(context, Settings.ACTION_WIFI_SETTINGS, onToast) }
+                SettingsActionRow("Open Phone Network Settings") { openAndroidSettings(context, Settings.ACTION_WIRELESS_SETTINGS, onToast) }
                 FilledTonalButton(
                     onClick = { onRunProbe("ip addr 2>/dev/null || cat /proc/net/dev") },
                     modifier = Modifier.fillMaxWidth(),
@@ -150,12 +297,13 @@ internal fun LinuxSettingsDetailContent(
             LinuxSettingsCategory.BLUETOOTH -> {
                 SettingsSectionCard("Bluetooth Adapter") {
                     Text(
-                        "Manage Bluetooth headphones, keyboards, mice, and file sharing using Android's system Bluetooth stack.",
+                        "Connect Bluetooth keyboards, mice, headphones, and speakers directly through Android's Bluetooth stack. Connected HID keyboards and mice work inside LinCore automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    InfoRow("Hardware Support", if (context.packageManager.hasSystemFeature("android.hardware.bluetooth")) "Available" else "Not present")
+                    Spacer(Modifier.height(4.dp))
+                    InfoRow("Hardware", if (context.packageManager.hasSystemFeature("android.hardware.bluetooth")) "Available" else "Not present")
+                    InfoRow("BLE Support", if (context.packageManager.hasSystemFeature("android.hardware.bluetooth_le")) "Supported" else "Unavailable")
                 }
                 SettingsActionRow("Open Bluetooth Settings") { openAndroidSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS, onToast) }
             }
@@ -184,7 +332,7 @@ internal fun LinuxSettingsDetailContent(
                         }
                     }
                 }
-                SettingsSectionCard("Panel & Desktop") {
+                SettingsSectionCard("Panel, Dock & Windows") {
                     SettingsSwitchRow(
                         "Panel at Top",
                         "Off places the taskbar shelf at the bottom",
@@ -197,6 +345,10 @@ internal fun LinuxSettingsDetailContent(
                     }
                     SettingsSwitchRow("Show Desktop Icons", "Display app icon grid on wallpaper", shellConfig.showDesktopIcons) {
                         onUpdateShellConfig(shellConfig.copy(showDesktopIcons = it, presetId = "custom"))
+                    }
+                    InfoRow("Pinned Dock Apps", "${preferences.dockAppIds.size} shortcuts")
+                    OutlinedButton(onClick = onOpenDockEditor, modifier = Modifier.fillMaxWidth()) {
+                        Text("Add / Remove Bottom Dock Shortcuts")
                     }
                     Text("Wallpaper Dim (${(shellConfig.wallpaperDimAlpha * 100).toInt()}%)", style = MaterialTheme.typography.labelMedium)
                     Slider(
@@ -211,6 +363,18 @@ internal fun LinuxSettingsDetailContent(
                         valueRange = 2f..5f,
                         steps = 2,
                     )
+                    Text("Window Corner Radius (${shellConfig.windowCornerRadiusDp} dp)", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = shellConfig.windowCornerRadiusDp.toFloat(),
+                        onValueChange = { onUpdateShellConfig(shellConfig.copy(windowCornerRadiusDp = it.toInt(), presetId = "custom")) },
+                        valueRange = 8f..32f,
+                    )
+                    Text("Window Opacity (${(shellConfig.windowOpacity * 100).toInt()}%)", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = shellConfig.windowOpacity,
+                        onValueChange = { onUpdateShellConfig(shellConfig.copy(windowOpacity = it, presetId = "custom")) },
+                        valueRange = 0.72f..1.0f,
+                    )
                 }
                 FilledTonalButton(onClick = { onOpenApp(DesktopAppType.UI_STUDIO) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Open Visual UI Studio")
@@ -219,6 +383,11 @@ internal fun LinuxSettingsDetailContent(
 
             LinuxSettingsCategory.DISPLAYS -> {
                 val dm = context.resources.displayMetrics
+                val refreshHz = remember {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        runCatching { context.display?.refreshRate }.getOrNull()
+                    } else null
+                }
                 SettingsSectionCard("Display Mode") {
                     SettingsSwitchRow(
                         "Hide Android Status Bar",
@@ -227,8 +396,23 @@ internal fun LinuxSettingsDetailContent(
                         onHideStatusBarChange,
                     )
                     InfoRow("Resolution", "${dm.widthPixels} × ${dm.heightPixels} px")
-                    InfoRow("Density", "${dm.densityDpi} dpi (${String.format("%.2f", dm.density)}x)")
-                    InfoRow("Font Scale", "${String.format("%.2f", context.resources.configuration.fontScale)}x")
+                    InfoRow("Density", "${dm.densityDpi} dpi (${String.format(Locale.US, "%.2f", dm.density)}x)")
+                    if (refreshHz != null && refreshHz > 0f) {
+                        InfoRow("Refresh Rate", String.format(Locale.US, "%.0f Hz", refreshHz))
+                    }
+                    InfoRow("Font Scale", "${String.format(Locale.US, "%.2f", context.resources.configuration.fontScale)}x")
+                    Text("UI Scale (${String.format(Locale.US, "%.2f", shellConfig.fontScale)}x)", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = shellConfig.fontScale,
+                        onValueChange = { onUpdateShellConfig(shellConfig.copy(fontScale = it, presetId = "custom")) },
+                        valueRange = 0.85f..1.35f,
+                    )
+                    Text("Top Panel Height (${shellConfig.panelHeightDp} dp)", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = shellConfig.panelHeightDp.toFloat(),
+                        onValueChange = { onUpdateShellConfig(shellConfig.copy(panelHeightDp = it.toInt(), presetId = "custom")) },
+                        valueRange = 40f..64f,
+                    )
                 }
                 SettingsActionRow("Open System Display Settings") { openAndroidSettings(context, Settings.ACTION_DISPLAY_SETTINGS, onToast) }
                 FilledTonalButton(onClick = { onOpenApp(DesktopAppType.VNC) }, modifier = Modifier.fillMaxWidth()) {
@@ -241,11 +425,19 @@ internal fun LinuxSettingsDetailContent(
                 var mediaVol by remember { mutableIntStateOf(am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 5) }
                 var ringVol by remember { mutableIntStateOf(am?.getStreamVolume(AudioManager.STREAM_RING) ?: 5) }
                 var alarmVol by remember { mutableIntStateOf(am?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 5) }
+                var notifVol by remember { mutableIntStateOf(am?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 5) }
                 val mediaMax = (am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1)
                 val ringMax = (am?.getStreamMaxVolume(AudioManager.STREAM_RING) ?: 7).coerceAtLeast(1)
                 val alarmMax = (am?.getStreamMaxVolume(AudioManager.STREAM_ALARM) ?: 7).coerceAtLeast(1)
+                val notifMax = (am?.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION) ?: 7).coerceAtLeast(1)
+                val ringerLabel = when (am?.ringerMode) {
+                    AudioManager.RINGER_MODE_SILENT -> "Silent"
+                    AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"
+                    else -> "Normal"
+                }
 
                 SettingsSectionCard("Output Volume") {
+                    InfoRow("Ringer Mode", ringerLabel)
                     Text("Media (${(mediaVol * 100) / mediaMax}%)", style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = mediaVol.toFloat(),
@@ -254,6 +446,15 @@ internal fun LinuxSettingsDetailContent(
                             runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, mediaVol, 0) }
                         },
                         valueRange = 0f..mediaMax.toFloat(),
+                    )
+                    Text("Notifications (${(notifVol * 100) / notifMax}%)", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = notifVol.toFloat(),
+                        onValueChange = { v ->
+                            notifVol = v.toInt()
+                            runCatching { am?.setStreamVolume(AudioManager.STREAM_NOTIFICATION, notifVol, 0) }
+                        },
+                        valueRange = 0f..notifMax.toFloat(),
                     )
                     Text("Ring (${(ringVol * 100) / ringMax}%)", style = MaterialTheme.typography.labelMedium)
                     Slider(
@@ -278,17 +479,19 @@ internal fun LinuxSettingsDetailContent(
             }
 
             LinuxSettingsCategory.NOTIFICATIONS -> {
+                val allowed = remember { NotificationManagerCompat.from(context).areNotificationsEnabled() }
                 SettingsSectionCard("Alerts & Downloads") {
+                    InfoRow("System Permission", if (allowed) "Allowed" else "Blocked")
                     Text(
                         "Background HTTP/HTTPS downloads appear in Android's notification shade when notifications are allowed.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                 }
-                SettingsActionRow("Open App Notification Settings") {
+                SettingsActionRow("Open LinCore Notification Settings") {
                     openAndroidSettings(context, Settings.ACTION_APP_NOTIFICATION_SETTINGS, onToast)
                 }
-                SettingsActionRow("Open System Notification Settings") {
+                SettingsActionRow("Open System Sound & DND Settings") {
                     openAndroidSettings(context, Settings.ACTION_SOUND_SETTINGS, onToast)
                 }
             }
@@ -296,7 +499,7 @@ internal fun LinuxSettingsDetailContent(
             LinuxSettingsCategory.POWER -> {
                 val bm = remember { context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager }
                 val batPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-                val batTemp = powerTelemetry.batteryTempC?.let { String.format("%.1f°C", it) } ?: "n/a"
+                val batTemp = powerTelemetry.batteryTempC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "n/a"
                 SettingsSectionCard("Battery & Thermal Governor") {
                     InfoRow("Battery", if (batPct >= 0) "$batPct%" else "n/a")
                     InfoRow("Temperature", batTemp)
@@ -340,6 +543,12 @@ internal fun LinuxSettingsDetailContent(
                         Text("Toggle PC Keyboard")
                     }
                 }
+                SettingsSectionCard("Mouse & Touch Gestures") {
+                    InfoRow("Single Tap", "Left click / open app")
+                    InfoRow("Hold (Long Press)", "Right-click context menu")
+                    InfoRow("Two-Finger Tap", "Right-click context menu")
+                    InfoRow("Back Gesture", "Close active software window")
+                }
                 SettingsSectionCard("Keyboard Shortcuts") {
                     InfoRow("SYS / Super", "Open Start & Search Hub")
                     InfoRow("Alt + Tab", "Cycle open windows")
@@ -354,7 +563,7 @@ internal fun LinuxSettingsDetailContent(
             LinuxSettingsCategory.TERMINAL -> {
                 var prootDraft by remember(preferences.customProotPath) { mutableStateOf(preferences.customProotPath) }
                 SettingsSectionCard("Terminal Appearance") {
-                    Text("Font Size (${String.format("%.1f", preferences.terminalFontSizeSp)} sp)", style = MaterialTheme.typography.labelMedium)
+                    Text("Font Size (${String.format(Locale.US, "%.1f", preferences.terminalFontSizeSp)} sp)", style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = preferences.terminalFontSizeSp,
                         onValueChange = onFontSizeChange,
@@ -408,6 +617,10 @@ internal fun LinuxSettingsDetailContent(
                 val cacheBytes = remember(cacheDir) {
                     runCatching { cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
                 }
+                val downloadsBytes = remember {
+                    val dl = File(context.filesDir, "home/Downloads")
+                    runCatching { dl.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
+                }
                 SettingsSectionCard("Disk Usage") {
                     LinearProgressIndicator(
                         progress = { (used.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f) },
@@ -416,6 +629,7 @@ internal fun LinuxSettingsDetailContent(
                     )
                     InfoRow("Used / Total", "${formatBytes(used)} / ${formatBytes(total)}")
                     InfoRow("Free Space", formatBytes(free))
+                    InfoRow("~/Downloads", formatBytes(downloadsBytes))
                     InfoRow("Temp Cache", formatBytes(cacheBytes))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { onOpenApp(DesktopAppType.FILES) }) { Text("Open Files") }
@@ -426,11 +640,15 @@ internal fun LinuxSettingsDetailContent(
             }
 
             LinuxSettingsCategory.APPS -> {
-                SettingsSectionCard("Default Apps") {
+                SettingsSectionCard("Default Apps & Shortcuts") {
                     InfoRow("Default Browser", "Firefox (Linux UA · Firefox Home)")
                     InfoRow("Default Terminal", kernelSnapshot.shellPath)
                     InfoRow("Installed Distros", installedDistros.size.toString())
                     InfoRow("LinCore Apps", DesktopAppType.entries.size.toString())
+                    InfoRow("Dock Shortcuts", "${preferences.dockAppIds.size} pinned")
+                }
+                FilledTonalButton(onClick = onOpenDockEditor, modifier = Modifier.fillMaxWidth()) {
+                    Text("Customize Bottom Dock Shortcuts")
                 }
                 FilledTonalButton(onClick = { onOpenApp(DesktopAppType.DISTROS) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Manage Linux Distros")
@@ -454,8 +672,10 @@ internal fun LinuxSettingsDetailContent(
 
             LinuxSettingsCategory.DATETIME -> {
                 val now = remember { SimpleDateFormat("EEE, MMM d · HH:mm:ss", Locale.getDefault()).format(Date()) }
+                val is24h = remember { android.text.format.DateFormat.is24HourFormat(context) }
                 SettingsSectionCard("Clock & Locale") {
                     InfoRow("Current Time", now)
+                    InfoRow("Clock Format", if (is24h) "24-hour" else "12-hour")
                     InfoRow("Time Zone", TimeZone.getDefault().id)
                     InfoRow("Locale", Locale.getDefault().toLanguageTag())
                 }
@@ -465,10 +685,16 @@ internal fun LinuxSettingsDetailContent(
 
             LinuxSettingsCategory.ACCESSIBILITY -> {
                 SettingsSectionCard("Readability & Input") {
-                    InfoRow("System Font Scale", "${String.format("%.2f", context.resources.configuration.fontScale)}x")
-                    InfoRow("Terminal Font Size", "${String.format("%.1f", preferences.terminalFontSizeSp)} sp")
+                    InfoRow("System Font Scale", "${String.format(Locale.US, "%.2f", context.resources.configuration.fontScale)}x")
+                    InfoRow("Terminal Font Size", "${String.format(Locale.US, "%.1f", preferences.terminalFontSizeSp)} sp")
+                    Text("LinCore UI Text Scale (${String.format(Locale.US, "%.2f", shellConfig.fontScale)}x)", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = shellConfig.fontScale,
+                        onValueChange = { onUpdateShellConfig(shellConfig.copy(fontScale = it, presetId = "custom")) },
+                        valueRange = 0.85f..1.35f,
+                    )
                     Text(
-                        "LinCore scales UI text with your system font setting and includes a spacious PC keyboard layout.",
+                        "All controls keep large touch targets and support both single tap, long-press, and two-finger right-click.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -484,6 +710,11 @@ internal fun LinuxSettingsDetailContent(
                     InfoRow("Linux Kernel", "${kernelSnapshot.sysname} ${kernelSnapshot.kernelRelease}")
                     InfoRow("CPU", "${kernelSnapshot.cpuCores} × ${kernelSnapshot.cpuModel}")
                     InfoRow("Architecture", "${kernelSnapshot.primaryAbi} → ${kernelSnapshot.alpineArch}")
+                    LinearProgressIndicator(
+                        progress = { kernelSnapshot.memUsedFraction.coerceIn(0f, 1f) },
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                    )
                     InfoRow("RAM", "${formatKb(kernelSnapshot.memAvailableKb)} free / ${formatKb(kernelSnapshot.memTotalKb)}")
                 }
                 Button(onClick = onCopyDiagnostics, modifier = Modifier.fillMaxWidth()) {

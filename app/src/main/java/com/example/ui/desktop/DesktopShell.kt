@@ -42,11 +42,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CropSquare
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,9 +94,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.key
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.root.RootStatus
@@ -136,6 +157,7 @@ fun DesktopShell(
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val snippets by viewModel.snippets.collectAsStateWithLifecycle()
     val activeSettingsCategory by viewModel.activeSettingsCategory.collectAsStateWithLifecycle()
+    val settingsOpenToken by viewModel.settingsOpenToken.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val uiStudioDraftJson by viewModel.uiStudioDraftJson.collectAsStateWithLifecycle()
@@ -169,22 +191,6 @@ fun DesktopShell(
         return
     }
 
-    val keyboardController = LocalSoftwareKeyboardController.current
-    LaunchedEffect(androidKeyboardEnabled) {
-        if (!androidKeyboardEnabled) {
-            keyboardController?.hide()
-        }
-    }
-
-    BackHandler(enabled = launcherOpen || pcKeyboardState.visible || androidKeyboardEnabled) {
-        when {
-            launcherOpen -> viewModel.toggleLauncher()
-            pcKeyboardState.visible -> viewModel.hidePcKeyboard()
-            androidKeyboardEnabled -> viewModel.disableAndroidKeyboard()
-        }
-    }
-
-    val panelAtTop = shellConfig.panelPosition == "top"
     val visibleWindows = remember(windows, activeWorkspace) {
         windows.filter { it.workspace == activeWorkspace && !it.isMinimized }.sortedBy { it.zOrder }
     }
@@ -192,6 +198,46 @@ fun DesktopShell(
         windows.firstOrNull { it.id == focusedWindowId }?.title ?: "Desktop"
     }
 
+    var contextMenu by remember { mutableStateOf<ContextMenuRequest?>(null) }
+    var showDockEditor by remember { mutableStateOf(false) }
+    var canvasOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(androidKeyboardEnabled) {
+        if (!androidKeyboardEnabled) {
+            keyboardController?.hide()
+        }
+    }
+
+    // Intercept phone Back gesture: dismiss overlays first, then close focused software window
+    // instead of exiting the whole LinCore app while windows are open.
+    BackHandler(
+        enabled = contextMenu != null ||
+            showDockEditor ||
+            launcherOpen ||
+            pcKeyboardState.visible ||
+            androidKeyboardEnabled ||
+            settingsOpen ||
+            powerMenuOpen ||
+            visibleWindows.isNotEmpty(),
+    ) {
+        when {
+            contextMenu != null -> contextMenu = null
+            showDockEditor -> showDockEditor = false
+            launcherOpen -> viewModel.toggleLauncher()
+            pcKeyboardState.visible -> viewModel.hidePcKeyboard()
+            androidKeyboardEnabled -> viewModel.disableAndroidKeyboard()
+            settingsOpen -> viewModel.setSettingsOpen(false)
+            powerMenuOpen -> viewModel.setPowerMenuOpen(false)
+            visibleWindows.isNotEmpty() -> {
+                val target = visibleWindows.firstOrNull { it.id == focusedWindowId } ?: visibleWindows.last()
+                viewModel.closeWindow(target.id)
+                viewModel.showToast("Closed ${target.title}")
+            }
+        }
+    }
+
+    val panelAtTop = shellConfig.panelPosition == "top"
     // Bind default Material preset to live Android 12+ Material You dynamic color scheme;
     // honor explicit custom hex tokens when the user edits shell.json or picks Classic Light.
     val scheme = MaterialTheme.colorScheme
@@ -208,6 +254,54 @@ fun DesktopShell(
     val effectiveText = if (useDynamicM3) scheme.onSurface else shellConfig.textColor
     val effectiveMuted = if (useDynamicM3) scheme.onSurfaceVariant else shellConfig.mutedColor
     val effectiveBorder = if (useDynamicM3) scheme.outlineVariant else shellConfig.borderColor
+
+    val openDesktopContextMenu: (Offset) -> Unit = { pos ->
+        contextMenu = ContextMenuRequest(
+            title = "Desktop",
+            subtitle = "Right-click menu",
+            anchorInCanvasPx = pos,
+            entries = listOf(
+                ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) },
+                ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) },
+                ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) },
+                ContextMenuEntry("Customize Dock Shortcuts", Icons.Outlined.Tune) { showDockEditor = true },
+                ContextMenuEntry("Add Workspace", Icons.Outlined.Add) { viewModel.addWorkspace() },
+                ContextMenuEntry("Toggle PC Keyboard", Icons.Outlined.Keyboard) { viewModel.togglePcKeyboard() },
+                ContextMenuEntry("Display & Wallpaper", Icons.Outlined.Palette) { viewModel.openSettingsCategory(LinuxSettingsCategory.DISPLAYS) },
+                ContextMenuEntry("System Settings", Icons.Outlined.Settings) { viewModel.openSettingsList() },
+                ContextMenuEntry("Power Options", Icons.Outlined.PowerSettingsNew, destructive = true) { viewModel.setPowerMenuOpen(true) },
+            ),
+        )
+    }
+
+    val openAppContextMenu: (DesktopAppType, Offset, Boolean) -> Unit = { app, pos, fromDock ->
+        val runningWin = windows.firstOrNull { it.appType == app && it.workspace == activeWorkspace }
+        val isPinned = app.id in preferences.dockAppIds
+        contextMenu = ContextMenuRequest(
+            title = app.label,
+            subtitle = if (runningWin != null) "Running · Workspace $activeWorkspace" else "Application",
+            anchorInCanvasPx = pos,
+            entries = buildList {
+                add(ContextMenuEntry("Open", Icons.Outlined.OpenInNew) { viewModel.openApp(app) })
+                if (runningWin != null) {
+                    add(ContextMenuEntry("Minimize", Icons.Outlined.Remove) { viewModel.minimizeWindow(runningWin.id) })
+                    add(ContextMenuEntry("Close window", Icons.Outlined.Close, destructive = true) {
+                        viewModel.closeWindow(runningWin.id)
+                        viewModel.showToast("Closed ${app.label}")
+                    })
+                }
+                if (isPinned) {
+                    add(ContextMenuEntry("Remove from Dock", Icons.Outlined.DeleteOutline) { viewModel.removeDockApp(app) })
+                } else {
+                    add(ContextMenuEntry("Add to Dock", Icons.Outlined.PushPin) { viewModel.addDockApp(app) })
+                }
+                if (fromDock) {
+                    add(ContextMenuEntry("Manage Dock Shortcuts", Icons.Outlined.Tune) { showDockEditor = true })
+                }
+                add(ContextMenuEntry("Settings", Icons.Outlined.Settings) { viewModel.openSettingsCategory(LinuxSettingsCategory.APPS) })
+            },
+        )
+    }
 
     val rootInsets = if (preferences.hideStatusBar) {
         WindowInsets.navigationBars.union(WindowInsets.displayCutout)
@@ -257,7 +351,20 @@ fun DesktopShell(
             }
 
             // Desktop Canvas + Floating Windows
-            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { canvasOriginInRoot = it.positionInRoot() }
+                    .desktopPointerGestures(
+                        key = "desktop_canvas",
+                        onLeftClick = {
+                            if (launcherOpen) viewModel.toggleLauncher()
+                            contextMenu = null
+                        },
+                        onRightClick = openDesktopContextMenu,
+                    ),
+            ) {
                 val density = LocalDensity.current
                 val canvasWidthPx = with(density) { maxWidth.toPx() }
                 val canvasHeightPx = with(density) { maxHeight.toPx() }
@@ -274,7 +381,7 @@ fun DesktopShell(
                         .background(effectiveShellBg.copy(alpha = shellConfig.wallpaperDimAlpha)),
                 )
 
-                // Desktop Icons Grid (Material 3 tonal squircles)
+                // Desktop Icons Grid (single tap = open, hold / two-finger tap = right-click menu)
                 if (shellConfig.showDesktopIcons) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(shellConfig.desktopGridColumns),
@@ -284,11 +391,15 @@ fun DesktopShell(
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(DesktopAppType.entries) { app ->
+                        items(DesktopAppType.entries, key = { it.id }) { app ->
                             Column(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
-                                    .clickable { viewModel.openApp(app) }
+                                    .desktopPointerGestures(
+                                        key = "desktop_icon_${app.id}",
+                                        onLeftClick = { viewModel.openApp(app) },
+                                        onRightClick = { pos -> openAppContextMenu(app, pos, false) },
+                                    )
                                     .padding(vertical = 10.dp, horizontal = 6.dp)
                                     .testTag("desktop_icon_${app.id}"),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -352,8 +463,11 @@ fun DesktopShell(
                     }
                 }
 
-                // Floating Material 3 Expressive Pill Dock
+                // Floating Material 3 Expressive Customizable Pill Dock
                 if (shellConfig.showDock) {
+                    val pinnedApps = remember(preferences.dockAppIds) {
+                        preferences.dockAppIds.mapNotNull { id -> DesktopAppType.entries.firstOrNull { it.id == id } }
+                    }
                     Surface(
                         color = effectivePanelBg.copy(alpha = 0.94f),
                         shape = RoundedCornerShape(28.dp),
@@ -361,29 +475,28 @@ fun DesktopShell(
                         tonalElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val pinned = listOf(
-                                DesktopAppType.FILES,
-                                DesktopAppType.BROWSER,
-                                DesktopAppType.TERMINAL,
-                                DesktopAppType.EDITOR,
-                                DesktopAppType.UI_STUDIO,
-                                DesktopAppType.DISTROS,
-                            )
-                            pinned.forEach { app ->
+                            pinnedApps.forEach { app ->
                                 val isOpen = windows.any { it.appType == app && it.workspace == activeWorkspace }
                                 Column(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .background(if (isOpen) effectiveAccentContainer else Color.Transparent)
-                                        .clickable { viewModel.openApp(app) },
+                                        .desktopPointerGestures(
+                                            key = "dock_${app.id}",
+                                            onLeftClick = { viewModel.openApp(app) },
+                                            onRightClick = { pos -> openAppContextMenu(app, pos, true) },
+                                        )
+                                        .testTag("dock_shortcut_${app.id}"),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
@@ -405,33 +518,79 @@ fun DesktopShell(
                                     }
                                 }
                             }
+                            // Add / Remove Dock Shortcuts button
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.surfaceContainerHighest.copy(alpha = 0.72f))
+                                    .clickable { showDockEditor = true }
+                                    .testTag("dock_customize_button"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Add,
+                                    contentDescription = "Add or remove dock shortcuts",
+                                    tint = effectiveAccent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }
 
-                // Floating Windows Layer
-                visibleWindows.forEach { win ->
-                    val isFocused = win.id == focusedWindowId
-                    FloatingWindowFrame(
-                        window = win,
-                        isFocused = isFocused,
-                        shellConfig = shellConfig,
-                        windowBgColor = effectiveWindowBg,
-                        titleBarColor = effectiveTitleBarBg,
-                        accentColor = effectiveAccent,
-                        dangerColor = effectiveDanger,
-                        textColor = effectiveText,
-                        mutedColor = effectiveMuted,
-                        borderColor = effectiveBorder,
-                        canvasWidthPx = canvasWidthPx,
-                        canvasHeightPx = canvasHeightPx,
-                        onFocus = { viewModel.focusWindow(win.id) },
-                        onMoveByFraction = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
-                        onResizeByFraction = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) },
-                        onMinimize = { viewModel.minimizeWindow(win.id) },
-                        onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },
-                        onClose = { viewModel.closeWindow(win.id) },
-                    ) {
+                // Floating Windows Layer (keyed by window id so close/focus always target exact window)
+                visibleWindows.forEachIndexed { index, win ->
+                    key(win.id) {
+                        val isFocused = win.id == focusedWindowId
+                        FloatingWindowFrame(
+                            window = win,
+                            isFocused = isFocused,
+                            shellConfig = shellConfig,
+                            windowBgColor = effectiveWindowBg,
+                            titleBarColor = effectiveTitleBarBg,
+                            accentColor = effectiveAccent,
+                            dangerColor = effectiveDanger,
+                            textColor = effectiveText,
+                            mutedColor = effectiveMuted,
+                            borderColor = effectiveBorder,
+                            canvasWidthPx = canvasWidthPx,
+                            canvasHeightPx = canvasHeightPx,
+                            onFocus = { viewModel.focusWindow(win.id) },
+                            onMoveByFraction = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
+                            onResizeByFraction = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) },
+                            onMinimize = { viewModel.minimizeWindow(win.id) },
+                            onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },
+                            onClose = {
+                                viewModel.closeWindow(win.id)
+                                viewModel.showToast("Closed ${win.title}")
+                            },
+                            onTitleBarRightClick = { pos ->
+                                val isPinned = win.appType.id in preferences.dockAppIds
+                                contextMenu = ContextMenuRequest(
+                                    title = win.title,
+                                    subtitle = "Window options",
+                                    anchorInCanvasPx = pos,
+                                    entries = listOf(
+                                        ContextMenuEntry("Minimize", Icons.Outlined.Remove) { viewModel.minimizeWindow(win.id) },
+                                        ContextMenuEntry(
+                                            if (win.isMaximized) "Restore" else "Maximize",
+                                            Icons.Outlined.CropSquare,
+                                        ) { viewModel.toggleMaximizeWindow(win.id) },
+                                        if (isPinned) {
+                                            ContextMenuEntry("Remove from Dock", Icons.Outlined.DeleteOutline) { viewModel.removeDockApp(win.appType) }
+                                        } else {
+                                            ContextMenuEntry("Add to Dock", Icons.Outlined.PushPin) { viewModel.addDockApp(win.appType) }
+                                        },
+                                        ContextMenuEntry("Close Window", Icons.Outlined.Close, destructive = true) {
+                                            viewModel.closeWindow(win.id)
+                                            viewModel.showToast("Closed ${win.title}")
+                                        },
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.zIndex(10f + index),
+                        ) {
                         when (win.appType) {
                             DesktopAppType.TERMINAL -> TerminalScreen(
                                 sessions = sessions,
@@ -463,6 +622,30 @@ fun DesktopShell(
                                 onCreateFolder = viewModel::createNewFolder,
                                 onRenameItem = viewModel::renameFile,
                                 onDeleteItem = viewModel::deleteFile,
+                                onFileRightClick = { item, pos ->
+                                    contextMenu = ContextMenuRequest(
+                                        title = item.name,
+                                        subtitle = if (item.isDirectory) "Folder" else item.permissions,
+                                        anchorInCanvasPx = pos,
+                                        entries = buildList {
+                                            add(ContextMenuEntry(if (item.isDirectory) "Open folder" else "Open", Icons.Outlined.OpenInNew) {
+                                                if (item.isDirectory) viewModel.openDirectory(item.file)
+                                                else if (!item.isSymlink) viewModel.openFileInEditor(item.file)
+                                            })
+                                            if (item.name.endsWith(".sh") && !item.isDirectory) {
+                                                add(ContextMenuEntry("Run script", Icons.Outlined.PlayArrow) { viewModel.runScriptInShell(item.file) })
+                                            }
+                                            add(ContextMenuEntry("Copy path", Icons.Outlined.ContentCopy) {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("Path", item.file.absolutePath))
+                                                viewModel.showToast("Copied ${item.file.absolutePath}")
+                                            })
+                                            add(ContextMenuEntry("Delete", Icons.Outlined.DeleteOutline, destructive = true) {
+                                                viewModel.deleteFile(item.file)
+                                            })
+                                        },
+                                    )
+                                },
                             )
                             DesktopAppType.EDITOR -> StandaloneEditorWindow(
                                 fileName = fileBrowserState.openFile?.name ?: "scratch.sh",
@@ -567,6 +750,7 @@ fun DesktopShell(
                             }
                             DesktopAppType.SETTINGS -> LinuxSettingsWindow(
                                 initialCategory = activeSettingsCategory,
+                                openToDetailToken = settingsOpenToken,
                                 preferences = preferences,
                                 shellConfig = shellConfig,
                                 kernelSnapshot = kernelSnapshot,
@@ -587,11 +771,13 @@ fun DesktopShell(
                                 onClearHistory = viewModel::clearHistory,
                                 onClearCache = viewModel::clearAppCache,
                                 onOpenApp = viewModel::openApp,
+                                onOpenDockEditor = { showDockEditor = true },
                                 onRunProbe = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
                                 onToggleKeyboard = viewModel::togglePcKeyboard,
                                 onToast = viewModel::showToast,
                             )
                         }
+                    }
                     }
                 }
 
@@ -601,6 +787,7 @@ fun DesktopShell(
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
+                        .zIndex(500f)
                         .align(if (panelAtTop) Alignment.TopStart else Alignment.BottomStart)
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                 ) {
@@ -619,6 +806,7 @@ fun DesktopShell(
                         dangerColor = effectiveDanger,
                         onOpenApp = viewModel::openApp,
                         onOpenSettingsCategory = viewModel::openSettingsCategory,
+                        onOpenAllSettings = viewModel::openSettingsList,
                         onOpenLocalFile = viewModel::openFileInEditor,
                         onRunCommand = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
                         onOpenWebUrl = viewModel::openWebUrlInFirefox,
@@ -628,6 +816,15 @@ fun DesktopShell(
                         onDismiss = viewModel::toggleLauncher,
                     )
                 }
+
+                // Material 3 Right-Click Context Menu Overlay
+                DesktopContextMenuOverlay(
+                    request = contextMenu,
+                    canvasOriginInRoot = canvasOriginInRoot,
+                    canvasWidthPx = canvasWidthPx,
+                    canvasHeightPx = canvasHeightPx,
+                    onDismiss = { contextMenu = null },
+                )
 
                 // Material 3 Snackbar / Toast Pill
                 toastMessage?.let { msg ->
@@ -641,6 +838,7 @@ fun DesktopShell(
                         shape = RoundedCornerShape(24.dp),
                         shadowElevation = 6.dp,
                         modifier = Modifier
+                            .zIndex(1000f)
                             .align(Alignment.TopCenter)
                             .padding(top = 14.dp, start = 20.dp, end = 20.dp),
                     ) {
@@ -763,6 +961,15 @@ fun DesktopShell(
             dismissButton = {
                 TextButton(onClick = { viewModel.setPowerMenuOpen(false) }) { Text("Cancel") }
             },
+        )
+    }
+
+    if (showDockEditor) {
+        DockShortcutsDialog(
+            pinnedAppIds = preferences.dockAppIds,
+            onToggleApp = viewModel::toggleDockApp,
+            onResetDefaults = viewModel::resetDockApps,
+            onDismiss = { showDockEditor = false },
         )
     }
 

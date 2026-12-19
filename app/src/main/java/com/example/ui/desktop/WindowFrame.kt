@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,8 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -48,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.core.shellconfig.ShellConfig
 import com.example.ui.theme.InterFontFamily
 import kotlin.math.roundToInt
@@ -72,12 +78,15 @@ fun FloatingWindowFrame(
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
+    onTitleBarRightClick: ((Offset) -> Unit)? = null,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val corner = if (window.isMaximized) 0.dp else shellConfig.windowCornerRadiusDp.dp
     val borderWidth = if (window.isMaximized) 0.dp else shellConfig.windowBorderWidthDp.dp
     val resolvedBorder = if (isFocused) accentColor.copy(alpha = 0.28f) else borderColor.copy(alpha = 0.35f)
+    val effectiveTitleBarHeight = shellConfig.windowTitleBarHeightDp.coerceAtLeast(48).dp
 
     var dragDxPx by remember(window.id, window.xFraction) { mutableFloatStateOf(0f) }
     var dragDyPx by remember(window.id, window.yFraction) { mutableFloatStateOf(0f) }
@@ -100,12 +109,23 @@ fun FloatingWindowFrame(
         shape = RoundedCornerShape(corner),
         shadowElevation = elevation,
         tonalElevation = if (isFocused) 4.dp else 1.dp,
-        modifier = Modifier
+        modifier = modifier
             .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
             .width(widthDp)
             .height(heightDp)
             .border(borderWidth, resolvedBorder, RoundedCornerShape(corner))
-            .clickable(onClick = onFocus),
+            // Focus window on any touch down without consuming the event or stealing taps from X / content
+            .pointerInput(window.id, isFocused) {
+                if (isFocused) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                            onFocus()
+                        }
+                    }
+                }
+            },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -113,18 +133,30 @@ fun FloatingWindowFrame(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(shellConfig.windowTitleBarHeightDp.dp)
+                        .height(effectiveTitleBarHeight)
                         .background(
                             if (isFocused) titleBarColor
                             else titleBarColor.copy(alpha = 0.72f),
                         )
-                        .padding(start = 14.dp, end = 4.dp),
+                        .padding(start = 14.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .then(
+                                if (onTitleBarRightClick != null) {
+                                    Modifier.desktopPointerGestures(
+                                        key = "win_title_${window.id}",
+                                        onLeftClick = null,
+                                        onRightClick = onTitleBarRightClick,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .pointerInput(window.id, window.isMaximized, canvasWidthPx, canvasHeightPx) {
                                 detectDragGestures(
                                     onDragStart = { onFocus() },
@@ -172,6 +204,7 @@ fun FloatingWindowFrame(
                     }
 
                     Row(
+                        modifier = Modifier.zIndex(2f),
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -195,7 +228,7 @@ fun FloatingWindowFrame(
                             icon = Icons.Outlined.Close,
                             contentDescription = "Close ${window.title}",
                             tint = if (isFocused) MaterialTheme.colorScheme.onErrorContainer else dangerColor,
-                            bgColor = if (isFocused) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f) else Color.Transparent,
+                            bgColor = if (isFocused) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f) else Color.Transparent,
                             testTag = "win_close_${window.appType.id}",
                             onClick = onClose,
                         )
@@ -267,15 +300,15 @@ private fun WindowControlBtn(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
             .clickable(onClick = onClick)
             .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(bgColor),
             contentAlignment = Alignment.Center,
@@ -284,7 +317,7 @@ private fun WindowControlBtn(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(17.dp),
             )
         }
     }

@@ -171,8 +171,10 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     private val _terminalInputText = MutableStateFlow("")
     val terminalInputText: StateFlow<String> = _terminalInputText.asStateFlow()
 
-    private val _activeSettingsCategory = MutableStateFlow(LinuxSettingsCategory.NETWORK)
-    val activeSettingsCategory: StateFlow<LinuxSettingsCategory> = _activeSettingsCategory.asStateFlow()
+    private val _activeSettingsCategory = MutableStateFlow<LinuxSettingsCategory?>(null)
+    val activeSettingsCategory: StateFlow<LinuxSettingsCategory?> = _activeSettingsCategory.asStateFlow()
+    private val _settingsOpenToken = MutableStateFlow(0)
+    val settingsOpenToken: StateFlow<Int> = _settingsOpenToken.asStateFlow()
 
     // Browser Tabs (Firefox Home default)
     private val _browserTabs = MutableStateFlow(
@@ -1439,8 +1441,16 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // Settings Navigation & Preferences
+    fun openSettingsList() {
+        _activeSettingsCategory.value = null
+        _settingsOpenToken.value += 1
+        _launcherOpen.value = false
+        _settingsOpen.value = false
+        openApp(DesktopAppType.SETTINGS)
+    }
     fun openSettingsCategory(category: LinuxSettingsCategory) {
         _activeSettingsCategory.value = category
+        _settingsOpenToken.value += 1
         _launcherOpen.value = false
         _settingsOpen.value = false
         openApp(DesktopAppType.SETTINGS)
@@ -1450,6 +1460,42 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     }
     fun setDarkTheme(enabled: Boolean) { viewModelScope.launch { preferencesManager.setDarkTheme(enabled) } }
     fun setHideStatusBar(hide: Boolean) { viewModelScope.launch { preferencesManager.setHideStatusBar(hide) } }
+    fun toggleDockApp(appType: DesktopAppType) {
+        viewModelScope.launch {
+            val current = preferences.value.dockAppIds.toMutableList()
+            if (appType.id in current) {
+                current.remove(appType.id)
+                preferencesManager.setDockAppIds(current)
+                showToast("Removed ${appType.shortLabel} from dock")
+            } else {
+                current.add(appType.id)
+                preferencesManager.setDockAppIds(current)
+                showToast("Added ${appType.shortLabel} to dock")
+            }
+        }
+    }
+    fun removeDockApp(appType: DesktopAppType) {
+        viewModelScope.launch {
+            val current = preferences.value.dockAppIds.filterNot { it == appType.id }
+            preferencesManager.setDockAppIds(current)
+            showToast("Removed ${appType.shortLabel} from dock")
+        }
+    }
+    fun addDockApp(appType: DesktopAppType) {
+        viewModelScope.launch {
+            val current = preferences.value.dockAppIds
+            if (appType.id !in current) {
+                preferencesManager.setDockAppIds(current + appType.id)
+                showToast("Added ${appType.shortLabel} to dock")
+            }
+        }
+    }
+    fun resetDockApps() {
+        viewModelScope.launch {
+            preferencesManager.setDockAppIds(com.example.data.local.DEFAULT_DOCK_APP_IDS)
+            showToast("Reset dock shortcuts to default")
+        }
+    }
     fun setTerminalPalette(id: String) { viewModelScope.launch { preferencesManager.setTerminalPalette(id) } }
     fun setTerminalFontSize(sizeSp: Float) { viewModelScope.launch { preferencesManager.setTerminalFontSize(sizeSp) } }
     fun setShowExtraKeys(show: Boolean) { viewModelScope.launch { preferencesManager.setShowExtraKeys(show) } }

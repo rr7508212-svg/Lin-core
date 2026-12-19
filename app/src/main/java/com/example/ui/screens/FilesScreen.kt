@@ -68,6 +68,7 @@ import com.example.R
 import com.example.core.files.WorkspaceFileItem
 import com.example.core.kernel.formatBytes
 import com.example.data.local.DistroEntity
+import com.example.ui.desktop.desktopPointerGestures
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.FileBrowserUiState
 import java.io.File
@@ -90,6 +91,7 @@ fun FilesScreen(
     onCreateFolder: (name: String) -> Unit,
     onRenameItem: (File, String) -> Unit,
     onDeleteItem: (File) -> Unit,
+    onFileRightClick: ((WorkspaceFileItem, androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (state.openFile != null) {
@@ -244,6 +246,7 @@ fun FilesScreen(
                                 if (item.isDirectory) onOpenDirectory(item.file)
                                 else if (!item.isSymlink) onOpenFile(item.file)
                             },
+                            onRightClick = onFileRightClick?.let { cb -> { pos -> cb(item, pos) } },
                             onRun = if (item.name.endsWith(".sh") && !item.isDirectory) {
                                 { onRunScript(item.file) }
                             } else null,
@@ -381,6 +384,7 @@ fun FilesScreen(
 private fun FileRowCard(
     item: WorkspaceFileItem,
     onClick: () -> Unit,
+    onRightClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     onRun: (() -> Unit)?,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -398,13 +402,23 @@ private fun FileRowCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val interactionMod = if (onRightClick != null) {
+        Modifier.desktopPointerGestures(
+            key = item.file.absolutePath,
+            onLeftClick = onClick,
+            onRightClick = onRightClick,
+        )
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .then(interactionMod)
             .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

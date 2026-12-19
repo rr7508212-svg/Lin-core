@@ -26,9 +26,9 @@ enum class LinuxSettingsCategory(
 ) {
     NETWORK(
         "network",
-        "Wi-Fi & Network",
-        "Connections, IP address, DNS, mobile data",
-        listOf("wifi", "wi-fi", "network", "internet", "ip", "dns", "ethernet", "hotspot", "vpn", "data", "airplane"),
+        "Network Status",
+        "Live Wi-Fi & cellular status, IP & DNS",
+        listOf("wifi", "wi-fi", "network", "internet", "cellular", "ip", "dns", "ethernet", "vpn", "status", "connection"),
     ),
     BLUETOOTH(
         "bluetooth",
