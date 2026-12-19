@@ -42,6 +42,12 @@ import com.example.core.shell.TerminalSession
 import com.example.core.shellconfig.ShellConfig
 import com.example.core.shellconfig.ShellConfigEngine
 import com.example.core.vnc.VncClient
+import com.example.core.winapps.PeInspectionReport
+import com.example.core.winapps.PeInspector
+import com.example.core.winapps.WindowsAppManager
+import com.example.core.winapps.WindowsAppTemplate
+import com.example.core.winapps.WindowsDownloadState
+import com.example.core.winapps.WindowsRunnerStatus
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.CommandHistoryEntity
 import com.example.data.local.DistroEntity
@@ -96,6 +102,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     val distroManager = DistroManager(appContext)
     val fileManager = FileWorkspaceManager(appContext)
     val downloadPipeline = DownloadPipeline(fileManager.downloadsDir, appContext)
+    val windowsAppManager = WindowsAppManager(appContext, fileManager.downloadsDir)
     val vncClient = VncClient(viewModelScope)
 
     val preferences: StateFlow<UserPreferences> = preferencesManager.preferences
@@ -117,6 +124,13 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     val activeSessionId: StateFlow<String?> = shellManager.activeSessionId
     val installState: StateFlow<DistroInstallState> = distroManager.installState
     val downloadState: StateFlow<BrowserDownloadState> = downloadPipeline.state
+    val windowsDownloadState: StateFlow<WindowsDownloadState> = windowsAppManager.downloadState
+
+    private val _windowsFiles = MutableStateFlow<List<PeInspectionReport>>(emptyList())
+    val windowsFiles: StateFlow<List<PeInspectionReport>> = _windowsFiles.asStateFlow()
+
+    private val _windowsRunners = MutableStateFlow<List<WindowsRunnerStatus>>(emptyList())
+    val windowsRunners: StateFlow<List<WindowsRunnerStatus>> = _windowsRunners.asStateFlow()
 
     // Boot State
     private val _bootState = MutableStateFlow(BootStatusUi(isBooting = true))
@@ -432,6 +446,8 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             }
+            _windowsRunners.value = windowsAppManager.detectExternalRunners()
+            _windowsFiles.value = windowsAppManager.scanInstalledWindowsFiles()
             logBoot("Desktop ready (${snap.sysname} ${snap.kernelRelease})", 1.0f)
             _bootState.update { it.copy(isBooting = false, progressFraction = 1f) }
         }
@@ -1045,7 +1061,12 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                     ),
                 )
                 refreshFiles()
-                showToast("Downloaded ${file.name} → ~/Downloads")
+                if (PeInspector.isWindowsPackageFile(file.name)) {
+                    refreshWindowsApps()
+                    showToast("Downloaded Windows package ${file.name} → WinApps")
+                } else {
+                    showToast("Downloaded ${file.name} → ~/Downloads")
+                }
             }.onFailure { err ->
                 if (err !is InterruptedException) showToast(err.message ?: "Download failed")
             }
@@ -1066,7 +1087,12 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
                     ),
                 )
                 refreshFiles()
-                showToast("Downloaded ${file.name} → ~/Downloads")
+                if (PeInspector.isWindowsPackageFile(file.name)) {
+                    refreshWindowsApps()
+                    showToast("Downloaded Windows package ${file.name} → WinApps")
+                } else {
+                    showToast("Downloaded ${file.name} → ~/Downloads")
+                }
             }.onFailure { err ->
                 if (err !is InterruptedException) showToast(err.message ?: "Resume failed")
             }
@@ -1555,6 +1581,110 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         File(rootfsDir, "sbin/apk").exists() || File(rootfsDir, "usr/bin/apk").exists() -> "apk"
         File(rootfsDir, "usr/bin/apt").exists() -> "apt"
         else -> "sh"
+    }
+
+    // ---- Windows Apps (.exe / .msi / Wine / PE Inspector) ----
+
+    fun openWinAppsWithFile(file: File) {
+        refreshWindowsApps()
+        openApp(DesktopAppType.WIN_APPS, payload = file.absolutePath)
+    }
+
+    fun refreshWindowsApps() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _windowsRunners.value = windowsAppManager.detectExternalRunners()
+            _windowsFiles.value = windowsAppManager.scanInstalledWindowsFiles()
+        }
+    }
+
+    fun downloadWindowsTemplate(template: WindowsAppTemplate) {
+        viewModelScope.launch {
+            windowsAppManager.downloadTemplate(template)
+                .onSuccess { report ->
+                    database.downloadDao().insert(
+                        DownloadEntity(
+                            fileName = report.fileName,
+                            filePath = report.file.absolutePath,
+                            sourceUrl = template.directUrl ?: "https://github.com/${template.githubRepo}",
+                            sizeBytes = report.sizeBytes,
+                        ),
+                    )
+                    refreshWindowsApps()
+                    refreshFiles()
+                    showToast("Downloaded ${report.fileName} (${report.badgeLabel})")
+                }
+                .onFailure { err ->
+                    if (err !is InterruptedException) showToast(err.message ?: "Download failed")
+                }
+        }
+    }
+
+    fun downloadWindowsCustomUrl(url: String) {
+        viewModelScope.launch {
+            windowsAppManager.downloadFromUrl(url)
+                .onSuccess { report ->
+                    database.downloadDao().insert(
+                        DownloadEntity(
+                            fileName = report.fileName,
+                            filePath = report.file.absolutePath,
+                            sourceUrl = url,
+                            sizeBytes = report.sizeBytes,
+                        ),
+                    )
+                    refreshWindowsApps()
+                    refreshFiles()
+                    showToast("Downloaded ${report.fileName}")
+                }
+                .onFailure { err ->
+                    if (err !is InterruptedException) showToast(err.message ?: "Download failed")
+                }
+        }
+    }
+
+    fun importWindowsFile(uri: Uri) {
+        viewModelScope.launch {
+            windowsAppManager.importLocalWindowsFile(uri)
+                .onSuccess { report ->
+                    refreshWindowsApps()
+                    refreshFiles()
+                    showToast("Imported ${report.fileName} (${report.badgeLabel})")
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Failed to import Windows file")
+                }
+        }
+    }
+
+    fun deleteWindowsFile(file: File) {
+        viewModelScope.launch {
+            if (windowsAppManager.deleteFile(file)) {
+                refreshWindowsApps()
+                refreshFiles()
+                showToast("Deleted ${file.name}")
+            } else {
+                showToast("Could not delete ${file.name}")
+            }
+        }
+    }
+
+    fun runWindowsAppViaWine(report: PeInspectionReport) {
+        val snap = _kernelSnapshot.value
+        val distro = installedDistros.value.firstOrNull()
+        val pkgMgr = distro?.packageManager ?: "apt"
+        val scriptFile = File(windowsAppManager.windowsAppsDir, "run_${report.file.nameWithoutExtension}.sh")
+        runCatching {
+            scriptFile.writeText(windowsAppManager.buildWineSetupScript(report, pkgMgr))
+            scriptFile.setExecutable(true)
+        }
+        if (distro != null && (snap.isRootAvailable || snap.isProotAvailable)) {
+            openApp(DesktopAppType.TERMINAL)
+            val mode = if (snap.isRootAvailable) ShellMode.CHROOT else ShellMode.PROOT
+            launchDistro(distro, mode)
+            executeCommand(windowsAppManager.buildWineLaunchCommand(report), switchToTerminal = true)
+            showToast("Launching ${report.fileName} via Wine…")
+        } else {
+            showToast("Install Winlator or configure root/PRoot to execute ${report.fileName}")
+        }
     }
 
     override fun onCleared() {

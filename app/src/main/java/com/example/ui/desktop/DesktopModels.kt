@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Window
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class DesktopAppType(
@@ -26,6 +27,7 @@ enum class DesktopAppType(
     EDITOR("editor", "Code Editor", "Editor", 0.94f, 0.72f),
     MONITOR("monitor", "System Monitor", "Monitor", 0.90f, 0.70f),
     DISTROS("distros", "Distros & Root", "Distros", 0.94f, 0.76f),
+    WIN_APPS("win_apps", "Windows Apps", "WinApps", 0.94f, 0.78f),
     VNC("vnc", "Local Display", "Display", 0.96f, 0.74f),
     UI_STUDIO("ui_studio", "UI Studio", "UI Studio", 0.95f, 0.78f),
     ROOT_GUIDE("root_guide", "Root Assistant", "Root Guide", 0.94f, 0.76f),
@@ -38,6 +40,7 @@ enum class DesktopAppType(
         EDITOR -> Icons.Outlined.Code
         MONITOR -> Icons.Outlined.Memory
         DISTROS -> Icons.Outlined.Layers
+        WIN_APPS -> Icons.Outlined.Window
         VNC -> Icons.Outlined.DesktopWindows
         UI_STUDIO -> Icons.Outlined.Palette
         ROOT_GUIDE -> Icons.Outlined.Security

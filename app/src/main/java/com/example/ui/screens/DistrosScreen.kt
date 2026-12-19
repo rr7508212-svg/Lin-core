@@ -99,6 +99,7 @@ fun DistrosScreen(
     onLaunchGui: (DistroEntity) -> Unit = {},
     onStopUnmount: (DistroEntity) -> Unit = {},
     onOpenWebUrl: (String) -> Unit = {},
+    onOpenWinApps: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -158,6 +159,39 @@ fun DistrosScreen(
         if (!snapshot.isRootAvailable && !snapshot.isProotAvailable) {
             item {
                 RunInsideLinCoreCard(onOpenWebUrl = onOpenWebUrl)
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)),
+                    shape = MaterialTheme.shapes.large,
+                    onClick = onOpenWinApps,
+                    modifier = Modifier.fillMaxWidth().testTag("open_winapps_from_distros"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Windows Apps (.exe / .msi)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                text = "Download PuTTY, 7-Zip, Notepad++, inspect PE headers & run via Wine/Winlator or Web Desktop.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInNew,
+                            contentDescription = "Open Windows Apps",
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                }
             }
             item {
                 UnrootedWorkaroundsCard(

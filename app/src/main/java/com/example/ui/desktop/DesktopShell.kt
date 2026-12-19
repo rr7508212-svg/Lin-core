@@ -140,11 +140,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.root.RootStatus
 import com.example.core.shellconfig.ShellConfig
+import com.example.core.winapps.PeInspector
 import com.example.ui.screens.DistrosScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.KernelScreen
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.TerminalScreen
+import com.example.ui.screens.WinAppsScreen
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LinCoreMotion
@@ -197,6 +199,9 @@ fun DesktopShell(
     val settingsOpenToken by viewModel.settingsOpenToken.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
+    val windowsFiles by viewModel.windowsFiles.collectAsStateWithLifecycle()
+    val windowsDownloadState by viewModel.windowsDownloadState.collectAsStateWithLifecycle()
+    val windowsRunners by viewModel.windowsRunners.collectAsStateWithLifecycle()
     val uiStudioDraftJson by viewModel.uiStudioDraftJson.collectAsStateWithLifecycle()
     val designDocument by viewModel.designDocument.collectAsStateWithLifecycle()
     val designCanUndo by viewModel.designCanUndo.collectAsStateWithLifecycle()
@@ -323,6 +328,7 @@ fun DesktopShell(
                 add(ContextMenuEntry("New File…", Icons.Outlined.NoteAdd) { showNewFileDialog = true })
                 add(ContextMenuEntry("New Folder…", Icons.Outlined.CreateNewFolder) { showNewFolderDialog = true })
                 add(ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) })
+                add(ContextMenuEntry("Open Windows Apps", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.WIN_APPS) })
                 add(ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) })
                 add(ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) })
                 if (abs(desktopZoom - 1f) > 0.01f) {
@@ -986,7 +992,13 @@ fun DesktopShell(
                                 onOpenDirectory = viewModel::openDirectory,
                                 onNavigateUp = viewModel::navigateUpDirectory,
                                 onRefresh = { viewModel.refreshFiles() },
-                                onOpenFile = { viewModel.openFileInEditor(it) },
+                                onOpenFile = { file ->
+                                    if (PeInspector.isWindowsPackageFile(file.name)) {
+                                        viewModel.openWinAppsWithFile(file)
+                                    } else {
+                                        viewModel.openFileInEditor(file)
+                                    }
+                                },
                                 onUpdateEditorContent = viewModel::updateEditorContent,
                                 onSaveFile = viewModel::saveEditorFile,
                                 onCloseEditor = viewModel::closeEditor,
@@ -996,13 +1008,18 @@ fun DesktopShell(
                                 onRenameItem = viewModel::renameFile,
                                 onDeleteItem = viewModel::deleteFile,
                                 onFileRightClick = { item, pos ->
+                                    val isWinPkg = !item.isDirectory && PeInspector.isWindowsPackageFile(item.name)
                                     contextMenu = ContextMenuRequest(
                                         title = item.name,
-                                        subtitle = if (item.isDirectory) "Folder" else item.permissions,
+                                        subtitle = if (item.isDirectory) "Folder" else if (isWinPkg) "Windows Package" else item.permissions,
                                         anchorInCanvasPx = pos,
                                         entries = buildList {
-                                            add(ContextMenuEntry(if (item.isDirectory) "Open folder" else "Open", Icons.Outlined.OpenInNew) {
+                                            add(ContextMenuEntry(
+                                                if (item.isDirectory) "Open folder" else if (isWinPkg) "Inspect / Run in WinApps" else "Open",
+                                                Icons.Outlined.OpenInNew,
+                                            ) {
                                                 if (item.isDirectory) viewModel.openDirectory(item.file)
+                                                else if (isWinPkg) viewModel.openWinAppsWithFile(item.file)
                                                 else if (!item.isSymlink) viewModel.openFileInEditor(item.file)
                                             })
                                             if (item.name.endsWith(".sh") && !item.isDirectory) {
@@ -1070,8 +1087,31 @@ fun DesktopShell(
                                     onLaunchGui = viewModel::launchRootedGui,
                                     onStopUnmount = viewModel::stopAndUnmountChroot,
                                     onOpenWebUrl = viewModel::openWebUrlInFirefox,
+                                    onOpenWinApps = { viewModel.openApp(DesktopAppType.WIN_APPS) },
                                 )
                             }
+                            DesktopAppType.WIN_APPS -> WinAppsScreen(
+                                snapshot = kernelSnapshot,
+                                hasInstalledDistro = installedDistros.isNotEmpty(),
+                                downloadedFiles = windowsFiles,
+                                downloadState = windowsDownloadState,
+                                runners = windowsRunners,
+                                focusedFilePath = win.payload,
+                                onRefresh = viewModel::refreshWindowsApps,
+                                onDownloadTemplate = viewModel::downloadWindowsTemplate,
+                                onDownloadCustomUrl = viewModel::downloadWindowsCustomUrl,
+                                onImportFile = viewModel::importWindowsFile,
+                                onCancelDownload = { viewModel.windowsAppManager.cancelDownload() },
+                                onClearStatus = { viewModel.windowsAppManager.clearStatus() },
+                                onRunViaWine = viewModel::runWindowsAppViaWine,
+                                onCopyLaunchScript = { report ->
+                                    val pkgMgr = installedDistros.firstOrNull()?.packageManager ?: "apt"
+                                    viewModel.windowsAppManager.buildWineSetupScript(report, pkgMgr)
+                                },
+                                onDeleteFile = viewModel::deleteWindowsFile,
+                                onOpenWebUrl = viewModel::openWebUrlInFirefox,
+                                onToast = viewModel::showToast,
+                            )
                             DesktopAppType.VNC -> VncAppWindow(
                                 vncClient = viewModel.vncClient,
                                 isRootAvailable = rootReport?.status == RootStatus.ROOT_ACTIVE,
