@@ -255,6 +255,8 @@ internal fun LinuxSettingsDetailContent(
     onClearCache: () -> Unit,
     onOpenApp: (DesktopAppType) -> Unit,
     onOpenDockEditor: () -> Unit = {},
+    onSaveLinuxAccount: (username: String, displayName: String, hostname: String) -> Unit = { _, _, _ -> },
+    onOpenSetupWizard: () -> Unit = {},
     onRunProbe: (String) -> Unit,
     onToggleKeyboard: () -> Unit,
     onCopyDiagnostics: () -> Unit,
@@ -265,6 +267,74 @@ internal fun LinuxSettingsDetailContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (category) {
+            LinuxSettingsCategory.ACCOUNT -> {
+                var userDraft by remember(preferences.linuxUsername) {
+                    mutableStateOf(preferences.linuxUsername.ifBlank { "user" })
+                }
+                var displayDraft by remember(preferences.linuxDisplayName) {
+                    mutableStateOf(preferences.linuxDisplayName)
+                }
+                var hostDraft by remember(preferences.linuxHostname) {
+                    mutableStateOf(preferences.linuxHostname.ifBlank { "lincore" })
+                }
+                val cleanUser = userDraft.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").ifBlank { "user" }
+                val cleanHost = hostDraft.trim().lowercase().replace(Regex("[^a-z0-9-]"), "").ifBlank { "lincore" }
+
+                SettingsSectionCard("Local Linux Account") {
+                    Text(
+                        "Stored locally on this device and used in your Terminal prompt and Start Hub header.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = userDraft,
+                        onValueChange = { userDraft = it.take(24) },
+                        singleLine = true,
+                        label = { Text("Username") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = displayDraft,
+                        onValueChange = { displayDraft = it.take(40) },
+                        singleLine = true,
+                        label = { Text("Display name") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = hostDraft,
+                        onValueChange = { hostDraft = it.take(24) },
+                        singleLine = true,
+                        label = { Text("Hostname") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfoRow("Prompt Preview", "$cleanUser@$cleanHost:~\$ ")
+                    Button(
+                        onClick = { onSaveLinuxAccount(cleanUser, displayDraft.trim(), cleanHost) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Save Local Account")
+                    }
+                }
+                SettingsSectionCard("Local Linux OS / Rootfs") {
+                    InfoRow("Active Kernel", "${kernelSnapshot.sysname} ${kernelSnapshot.kernelRelease} (${kernelSnapshot.alpineArch})")
+                    InfoRow("Host Shell", kernelSnapshot.shellPath)
+                    InfoRow("Installed Distros", if (installedDistros.isEmpty()) "None (Host Shell only)" else installedDistros.joinToString { it.name })
+                    InfoRow("Root (chroot)", kernelSnapshot.suPath ?: "Not detected")
+                    InfoRow("PRoot", kernelSnapshot.prootPath ?: "Not configured")
+                    Text(
+                        "Host /system/bin/sh does not include sudo or apt. To run real apk/apt packages, install an ARM64 Linux rootfs (or import a .tar.gz/.tar.xz archive) and launch it via root chroot or a configured PRoot binary. x86_64-only desktop apps (e.g. DaVinci Resolve) cannot run natively on ARM64 phones.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(onClick = onOpenSetupWizard, modifier = Modifier.fillMaxWidth()) {
+                    Text("Choose Linux OS / Import Local Archive")
+                }
+                OutlinedButton(onClick = { onOpenApp(DesktopAppType.DISTROS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Distros & Root Manager")
+                }
+            }
+
             LinuxSettingsCategory.NETWORK -> {
                 val net = rememberPhoneNetworkStatus()
                 SettingsSectionCard("Phone Internet Status (Automatic)") {
@@ -545,8 +615,8 @@ internal fun LinuxSettingsDetailContent(
                 }
                 SettingsSectionCard("Mouse & Touch Gestures") {
                     InfoRow("Single Tap", "Left click / open app")
-                    InfoRow("Hold (Long Press)", "Right-click context menu")
-                    InfoRow("Two-Finger Tap", "Right-click context menu")
+                    InfoRow("Hold (Long Press)", "Right-click menu on apps, files, folders & dock")
+                    InfoRow("Two-Finger Tap", "Right-click menu on empty desktop & folder spaces")
                     InfoRow("Back Gesture", "Close active software window")
                 }
                 SettingsSectionCard("Keyboard Shortcuts") {
@@ -694,7 +764,7 @@ internal fun LinuxSettingsDetailContent(
                         valueRange = 0.85f..1.35f,
                     )
                     Text(
-                        "All controls keep large touch targets and support both single tap, long-press, and two-finger right-click.",
+                        "All controls keep large touch targets and support single tap, hold on items, and two-finger tap on empty spaces.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )

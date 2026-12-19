@@ -44,13 +44,16 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.PushPin
@@ -64,10 +67,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -130,6 +135,7 @@ fun DesktopShell(
 ) {
     val boot by viewModel.bootState.collectAsStateWithLifecycle()
     val setupComplete by viewModel.setupComplete.collectAsStateWithLifecycle()
+    val setupWizardReopened by viewModel.setupWizardReopened.collectAsStateWithLifecycle()
     val shellConfig by viewModel.shellConfig.collectAsStateWithLifecycle()
     val windows by viewModel.windows.collectAsStateWithLifecycle()
     val activeWorkspace by viewModel.activeWorkspace.collectAsStateWithLifecycle()
@@ -182,10 +188,26 @@ fun DesktopShell(
         return
     }
 
-    if (!setupComplete) {
+    if (!setupComplete || setupWizardReopened) {
         FirstRunSetupWizard(
             rootReport = rootReport,
-            onComplete = { preset, openRootGuide -> viewModel.completeFirstRunSetup(preset, openRootGuide) },
+            initialUsername = preferences.linuxUsername,
+            initialDisplayName = preferences.linuxDisplayName,
+            initialHostname = preferences.linuxHostname,
+            initialDistroId = preferences.selectedDistroId,
+            initialPresetId = shellConfig.presetId,
+            onComplete = { preset, openRootGuide, username, displayName, hostname, selectedDistroId, localArchiveUri ->
+                viewModel.completeFirstRunSetup(
+                    presetId = preset,
+                    openRootGuide = openRootGuide,
+                    username = username,
+                    displayName = displayName,
+                    hostname = hostname,
+                    selectedDistroId = selectedDistroId,
+                    localArchiveUri = localArchiveUri,
+                )
+            },
+            onCancel = if (setupWizardReopened) { { viewModel.cancelReopenedSetupWizard() } } else null,
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         )
         return
@@ -200,6 +222,8 @@ fun DesktopShell(
 
     var contextMenu by remember { mutableStateOf<ContextMenuRequest?>(null) }
     var showDockEditor by remember { mutableStateOf(false) }
+    var showNewFileDialog by remember { mutableStateOf(false) }
+    var showNewFolderDialog by remember { mutableStateOf(false) }
     var canvasOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -214,6 +238,8 @@ fun DesktopShell(
     BackHandler(
         enabled = contextMenu != null ||
             showDockEditor ||
+            showNewFileDialog ||
+            showNewFolderDialog ||
             launcherOpen ||
             pcKeyboardState.visible ||
             androidKeyboardEnabled ||
@@ -223,6 +249,8 @@ fun DesktopShell(
     ) {
         when {
             contextMenu != null -> contextMenu = null
+            showNewFileDialog -> showNewFileDialog = false
+            showNewFolderDialog -> showNewFolderDialog = false
             showDockEditor -> showDockEditor = false
             launcherOpen -> viewModel.toggleLauncher()
             pcKeyboardState.visible -> viewModel.hidePcKeyboard()
@@ -258,12 +286,15 @@ fun DesktopShell(
     val openDesktopContextMenu: (Offset) -> Unit = { pos ->
         contextMenu = ContextMenuRequest(
             title = "Desktop",
-            subtitle = "Right-click menu",
+            subtitle = "Two-finger right-click menu",
             anchorInCanvasPx = pos,
             entries = listOf(
+                ContextMenuEntry("New File…", Icons.Outlined.NoteAdd) { showNewFileDialog = true },
+                ContextMenuEntry("New Folder…", Icons.Outlined.CreateNewFolder) { showNewFolderDialog = true },
                 ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) },
                 ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) },
                 ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) },
+                ContextMenuEntry("Linux OS & Account Setup…", Icons.Outlined.Person) { viewModel.reopenSetupWizard() },
                 ContextMenuEntry("Customize Dock Shortcuts", Icons.Outlined.Tune) { showDockEditor = true },
                 ContextMenuEntry("Add Workspace", Icons.Outlined.Add) { viewModel.addWorkspace() },
                 ContextMenuEntry("Toggle PC Keyboard", Icons.Outlined.Keyboard) { viewModel.togglePcKeyboard() },
@@ -363,6 +394,8 @@ fun DesktopShell(
                             contextMenu = null
                         },
                         onRightClick = openDesktopContextMenu,
+                        allowLongPress = false,
+                        allowTwoFingerTap = true,
                     ),
             ) {
                 val density = LocalDensity.current
@@ -381,7 +414,7 @@ fun DesktopShell(
                         .background(effectiveShellBg.copy(alpha = shellConfig.wallpaperDimAlpha)),
                 )
 
-                // Desktop Icons Grid (single tap = open, hold / two-finger tap = right-click menu)
+                // Desktop Icons Grid (single tap = open, hold = right-click menu)
                 if (shellConfig.showDesktopIcons) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(shellConfig.desktopGridColumns),
@@ -399,6 +432,8 @@ fun DesktopShell(
                                         key = "desktop_icon_${app.id}",
                                         onLeftClick = { viewModel.openApp(app) },
                                         onRightClick = { pos -> openAppContextMenu(app, pos, false) },
+                                        allowLongPress = true,
+                                        allowTwoFingerTap = false,
                                     )
                                     .padding(vertical = 10.dp, horizontal = 6.dp)
                                     .testTag("desktop_icon_${app.id}"),
@@ -495,6 +530,8 @@ fun DesktopShell(
                                             key = "dock_${app.id}",
                                             onLeftClick = { viewModel.openApp(app) },
                                             onRightClick = { pos -> openAppContextMenu(app, pos, true) },
+                                            allowLongPress = true,
+                                            allowTwoFingerTap = false,
                                         )
                                         .testTag("dock_shortcut_${app.id}"),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -696,6 +733,7 @@ fun DesktopShell(
                                     onBootstrapGui = viewModel::bootstrapRootedGui,
                                     onLaunchGui = viewModel::launchRootedGui,
                                     onStopUnmount = viewModel::stopAndUnmountChroot,
+                                    onOpenWebUrl = viewModel::openWebUrlInFirefox,
                                 )
                             }
                             DesktopAppType.VNC -> VncAppWindow(
@@ -772,6 +810,8 @@ fun DesktopShell(
                                 onClearCache = viewModel::clearAppCache,
                                 onOpenApp = viewModel::openApp,
                                 onOpenDockEditor = { showDockEditor = true },
+                                onSaveLinuxAccount = viewModel::saveLinuxAccount,
+                                onOpenSetupWizard = viewModel::reopenSetupWizard,
                                 onRunProbe = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
                                 onToggleKeyboard = viewModel::togglePcKeyboard,
                                 onToast = viewModel::showToast,
@@ -796,7 +836,11 @@ fun DesktopShell(
                         installedDistros = installedDistros,
                         snippets = snippets,
                         bookmarks = bookmarks,
-                        userLabel = if (rootReport?.status == RootStatus.ROOT_ACTIVE) "root@lincore" else "android@lincore",
+                        userLabel = if (rootReport?.status == RootStatus.ROOT_ACTIVE) {
+                            "root@${preferences.linuxHostname.ifBlank { "lincore" }}"
+                        } else {
+                            "${preferences.linuxUsername.ifBlank { "user" }}@${preferences.linuxHostname.ifBlank { "lincore" }}"
+                        },
                         panelBg = effectivePanelBg,
                         accent = effectiveAccent,
                         accentContainer = effectiveAccentContainer,
@@ -970,6 +1014,83 @@ fun DesktopShell(
             onToggleApp = viewModel::toggleDockApp,
             onResetDefaults = viewModel::resetDockApps,
             onDismiss = { showDockEditor = false },
+        )
+    }
+
+    if (showNewFileDialog) {
+        var fileName by remember { mutableStateOf("") }
+        var asScript by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showNewFileDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("New File in ~/") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !asScript,
+                            onClick = { asScript = false },
+                            label = { Text("Text / config") },
+                        )
+                        FilterChip(
+                            selected = asScript,
+                            onClick = { asScript = true },
+                            label = { Text("Script (.sh)") },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = fileName,
+                        onValueChange = { fileName = it },
+                        singleLine = true,
+                        label = { Text(if (asScript) "Script name (e.g. setup.sh)" else "File name (e.g. notes.txt)") },
+                        modifier = Modifier.fillMaxWidth().testTag("desktop_new_file_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (fileName.isNotBlank()) {
+                            viewModel.createHomeFile(fileName, asScript)
+                            showNewFileDialog = false
+                        }
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewFileDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showNewFolderDialog) {
+        var folderName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewFolderDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("New Folder in ~/") },
+            text = {
+                OutlinedTextField(
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    singleLine = true,
+                    label = { Text("Folder name") },
+                    modifier = Modifier.fillMaxWidth().testTag("desktop_new_folder_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (folderName.isNotBlank()) {
+                            viewModel.createHomeFolder(folderName)
+                            showNewFolderDialog = false
+                        }
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancel") }
+            },
         )
     }
 

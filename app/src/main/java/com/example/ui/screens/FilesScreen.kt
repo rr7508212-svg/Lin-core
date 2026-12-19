@@ -40,6 +40,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -121,6 +123,7 @@ fun FilesScreen(
     var createAsScript by remember { mutableStateOf(true) }
     var renameTarget by remember { mutableStateOf<WorkspaceFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<WorkspaceFileItem?>(null) }
+    var showEmptySpaceMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -207,54 +210,107 @@ fun FilesScreen(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        when {
-            state.isLoading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .desktopPointerGestures(
+                    key = "files_empty_space_${state.currentDir?.absolutePath.orEmpty()}",
+                    onLeftClick = null,
+                    onRightClick = { showEmptySpaceMenu = true },
+                    allowLongPress = false,
+                    allowTwoFingerTap = true,
+                ),
+        ) {
+            when {
+                state.isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
-            }
-            state.items.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Outlined.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(48.dp),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text("Directory is empty", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Tap the + note icon above to create a shell script or config file.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                state.items.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text("Directory is empty", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Two-finger tap empty space or use the + icons above to create files and folders.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(state.items, key = { it.file.absolutePath }) { item ->
+                            FileRowCard(
+                                item = item,
+                                onClick = {
+                                    if (item.isDirectory) onOpenDirectory(item.file)
+                                    else if (!item.isSymlink) onOpenFile(item.file)
+                                },
+                                onRightClick = onFileRightClick?.let { cb -> { pos -> cb(item, pos) } },
+                                onRun = if (item.name.endsWith(".sh") && !item.isDirectory) {
+                                    { onRunScript(item.file) }
+                                } else null,
+                                onRename = { renameTarget = item },
+                                onDelete = { deleteTarget = item },
+                            )
+                        }
                     }
                 }
             }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(state.items, key = { it.file.absolutePath }) { item ->
-                        FileRowCard(
-                            item = item,
-                            onClick = {
-                                if (item.isDirectory) onOpenDirectory(item.file)
-                                else if (!item.isSymlink) onOpenFile(item.file)
-                            },
-                            onRightClick = onFileRightClick?.let { cb -> { pos -> cb(item, pos) } },
-                            onRun = if (item.name.endsWith(".sh") && !item.isDirectory) {
-                                { onRunScript(item.file) }
-                            } else null,
-                            onRename = { renameTarget = item },
-                            onDelete = { deleteTarget = item },
-                        )
-                    }
-                }
+
+            DropdownMenu(
+                expanded = showEmptySpaceMenu,
+                onDismissRequest = { showEmptySpaceMenu = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("New File…") },
+                    leadingIcon = { Icon(Icons.Outlined.NoteAdd, contentDescription = null) },
+                    onClick = {
+                        showEmptySpaceMenu = false
+                        createAsScript = false
+                        showCreateFileDialog = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("New Script (.sh)…") },
+                    leadingIcon = { Icon(Icons.Outlined.Code, contentDescription = null) },
+                    onClick = {
+                        showEmptySpaceMenu = false
+                        createAsScript = true
+                        showCreateFileDialog = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("New Folder…") },
+                    leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null) },
+                    onClick = {
+                        showEmptySpaceMenu = false
+                        showCreateFolderDialog = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Refresh") },
+                    leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                    onClick = {
+                        showEmptySpaceMenu = false
+                        onRefresh()
+                    },
+                )
             }
         }
     }
@@ -407,6 +463,8 @@ private fun FileRowCard(
             key = item.file.absolutePath,
             onLeftClick = onClick,
             onRightClick = onRightClick,
+            allowLongPress = true,
+            allowTwoFingerTap = false,
         )
     } else {
         Modifier.clickable(onClick = onClick)

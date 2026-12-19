@@ -12,6 +12,7 @@ import com.example.core.design.DesignDocument
 import com.example.core.design.DesignHistoryStack
 import com.example.core.design.DesignLayer
 import com.example.core.design.FigmaDesignEngine
+import com.example.core.distro.DistroCatalog
 import com.example.core.distro.DistroInstallState
 import com.example.core.distro.DistroManager
 import com.example.core.distro.DistroTemplate
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -122,6 +124,9 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
 
     private val _setupComplete = MutableStateFlow(false)
     val setupComplete: StateFlow<Boolean> = _setupComplete.asStateFlow()
+
+    private val _setupWizardReopened = MutableStateFlow(false)
+    val setupWizardReopened: StateFlow<Boolean> = _setupWizardReopened.asStateFlow()
 
     // Desktop Shell Config (hot-reloadable ~/.config/lincore/shell.json)
     private val _shellConfig = MutableStateFlow(ShellConfig.WorkstationDefault)
@@ -322,7 +327,12 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
             }
 
             logBoot("Attaching directly to phone kernel (no remote PC, no VM)…", 0.35f)
-            val snap = KernelTelemetry.collect(appContext, preferences.value.customProotPath)
+            val loadedPrefs = runCatching { preferencesManager.preferences.first() }.getOrDefault(UserPreferences())
+            shellManager.updateIdentity(
+                username = loadedPrefs.linuxUsername.ifBlank { "user" },
+                hostname = loadedPrefs.linuxHostname.ifBlank { "lincore" },
+            )
+            val snap = KernelTelemetry.collect(appContext, loadedPrefs.customProotPath)
             _kernelSnapshot.value = snap
 
             logBoot("Inspecting phone bootloader & thermal controls…", 0.55f)
@@ -437,19 +447,67 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
 
     // ---- Setup Wizard ----
 
-    fun completeFirstRunSetup(presetId: String, openRootGuide: Boolean) {
+    fun completeFirstRunSetup(
+        presetId: String,
+        openRootGuide: Boolean,
+        username: String = "",
+        displayName: String = "",
+        hostname: String = "lincore",
+        selectedDistroId: String? = null,
+        localArchiveUri: Uri? = null,
+    ) {
+        val cleanUser = username.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").ifBlank { "user" }
+        val cleanHost = hostname.trim().lowercase().replace(Regex("[^a-z0-9-]"), "").ifBlank { "lincore" }
+        shellManager.updateIdentity(cleanUser, cleanHost)
+
         val cfg = ShellConfig.forPreset(presetId)
         _shellConfig.value = cfg
         viewModelScope.launch(Dispatchers.IO) {
+            preferencesManager.saveLinuxAccount(cleanUser, displayName, cleanHost)
+            preferencesManager.setSelectedDistroId(selectedDistroId.orEmpty())
             ShellConfigEngine.save(fileManager.homeDir, cfg)
         }
+        _setupWizardReopened.value = false
         _setupComplete.value = true
-        if (openRootGuide) {
-            openApp(DesktopAppType.ROOT_GUIDE)
-        } else if (_windows.value.isEmpty()) {
-            openApp(DesktopAppType.TERMINAL)
+
+        when {
+            localArchiveUri != null -> {
+                openApp(DesktopAppType.DISTROS)
+                importLocalRootfs(localArchiveUri)
+                showToast("Account saved ($cleanUser@$cleanHost) — importing OS archive…")
+            }
+            !selectedDistroId.isNullOrBlank() -> {
+                val tpl = DistroCatalog.findById(selectedDistroId)
+                if (tpl != null) {
+                    openApp(DesktopAppType.DISTROS)
+                    installDistro(tpl)
+                    showToast("Account saved ($cleanUser@$cleanHost) — installing ${tpl.name}…")
+                }
+            }
+            openRootGuide -> openApp(DesktopAppType.ROOT_GUIDE)
+            _windows.value.isEmpty() -> openApp(DesktopAppType.TERMINAL)
+            else -> showToast("Saved local account: $cleanUser@$cleanHost")
         }
         scheduleAutoSave()
+    }
+
+    fun reopenSetupWizard() {
+        _launcherOpen.value = false
+        _setupWizardReopened.value = true
+    }
+
+    fun cancelReopenedSetupWizard() {
+        _setupWizardReopened.value = false
+    }
+
+    fun saveLinuxAccount(username: String, displayName: String, hostname: String) {
+        val cleanUser = username.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").ifBlank { "user" }
+        val cleanHost = hostname.trim().lowercase().replace(Regex("[^a-z0-9-]"), "").ifBlank { "lincore" }
+        shellManager.updateIdentity(cleanUser, cleanHost)
+        viewModelScope.launch {
+            preferencesManager.saveLinuxAccount(cleanUser, displayName, cleanHost)
+            showToast("Saved account: $cleanUser@$cleanHost")
+        }
     }
 
     // ---- Window Manager ----
@@ -1416,6 +1474,34 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             fileManager.createFolder(dir, name)
                 .onSuccess { refreshFiles(dir); showToast("Created folder $name") }
+                .onFailure { showToast(it.message ?: "Create folder failed") }
+        }
+    }
+
+    fun createHomeFile(name: String, isScript: Boolean) {
+        val dir = fileManager.homeDir
+        val finalName = if (isScript && !name.endsWith(".sh")) "$name.sh" else name.trim()
+        val tpl = if (isScript) "#!/system/bin/sh\n\necho \"Hello from LinCore\"\n" else ""
+        viewModelScope.launch {
+            fileManager.createFile(dir, finalName, tpl)
+                .onSuccess { created ->
+                    refreshFiles(dir)
+                    showToast("Created ~/$finalName")
+                    openFileInEditor(created)
+                }
+                .onFailure { showToast(it.message ?: "Create file failed") }
+        }
+    }
+
+    fun createHomeFolder(name: String) {
+        val dir = fileManager.homeDir
+        val cleanName = name.trim()
+        viewModelScope.launch {
+            fileManager.createFolder(dir, cleanName)
+                .onSuccess {
+                    refreshFiles(dir)
+                    showToast("Created folder ~/$cleanName")
+                }
                 .onFailure { showToast(it.message ?: "Create folder failed") }
         }
     }

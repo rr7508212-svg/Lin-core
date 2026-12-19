@@ -93,6 +93,7 @@ fun DistrosScreen(
     onBootstrapGui: (DistroEntity) -> Unit = {},
     onLaunchGui: (DistroEntity) -> Unit = {},
     onStopUnmount: (DistroEntity) -> Unit = {},
+    onOpenWebUrl: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -146,6 +147,21 @@ fun DistrosScreen(
         // Execution Layer Status Card (Honest, Zero-Mock)
         item {
             ExecutionModeCard(snapshot = snapshot)
+        }
+
+        // Practical workarounds for unrooted phones
+        if (!snapshot.isRootAvailable && !snapshot.isProotAvailable) {
+            item {
+                UnrootedWorkaroundsCard(
+                    onOpenWebUrl = onOpenWebUrl,
+                    onCopyText = { label, value ->
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText(label, value))
+                        onToast("Copied $label")
+                    },
+                    onToast = onToast,
+                )
+            }
         }
 
         // Active download/extraction progress
@@ -313,6 +329,125 @@ private fun ExecutionModeCard(snapshot: KernelSnapshot) {
                 isReady = snapshot.isProotAvailable,
                 detail = if (snapshot.isProotAvailable) "Detected local binary at ${snapshot.prootPath}."
                 else "Optional unrooted rootfs launcher. Configure a local binary path in Settings.",
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnrootedWorkaroundsCard(
+    onOpenWebUrl: (String) -> Unit,
+    onCopyText: (label: String, value: String) -> Unit,
+    onToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val termuxIntent = remember {
+        runCatching { context.packageManager.getLaunchIntentForPackage("com.termux") }.getOrNull()
+    }
+    val termuxSetupCmd = "pkg update -y && pkg install -y proot-distro && proot-distro install ubuntu && proot-distro login ubuntu"
+    val claudeCodeCmd = "apt update && apt install -y curl nodejs npm git python3 && npm install -g @anthropic-ai/claude-code"
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "How to Install Real Linux Software (No Root)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text = "Modern Android (targetSdk 37) blocks apps from executing downloaded binaries in writable folders without root, so `sudo apt` cannot run inside /system/bin/sh alone. Here are the real working options:",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
+            )
+            Text(
+                text = "1. Built into LinCore right now (no root needed):",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text = "curl, wget, jq, tree, unzip, sha256sum, md5sum, base64, whoami, hostname — type `help` in Terminal.",
+                fontFamily = JetBrainsMonoFontFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+            )
+            Text(
+                text = "2. Full Ubuntu + apt + Python + Node + Claude Code (Termux + proot-distro, no root):",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .padding(10.dp),
+            ) {
+                Text(
+                    text = "$termuxSetupCmd\n\n# Then inside Ubuntu:\n$claudeCodeCmd",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { onCopyText("Termux Ubuntu setup", termuxSetupCmd) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Copy Setup", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = { onCopyText("Claude Code CLI", claudeCodeCmd) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Copy CLI Cmd", maxLines = 1)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (termuxIntent != null) {
+                    Button(
+                        onClick = {
+                            runCatching { context.startActivity(termuxIntent) }
+                                .onFailure { onToast("Could not launch Termux") }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Open Termux", maxLines = 1)
+                    }
+                } else {
+                    Button(
+                        onClick = { onOpenWebUrl("https://f-droid.org/packages/com.termux/") },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Get Termux (F-Droid)", maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onOpenWebUrl("https://claude.ai") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Open claude.ai", maxLines = 1)
+                }
+            }
+            Text(
+                text = "Note: x86_64-only PC installers (like DaVinci Resolve) cannot run natively on ARM64 phones without heavy Box64 emulation or a remote PC.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
             )
         }
     }

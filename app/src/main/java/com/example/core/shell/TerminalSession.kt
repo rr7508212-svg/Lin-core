@@ -76,6 +76,9 @@ class TerminalSession(
         private val lineCounter = AtomicLong(1L)
     }
 
+    @Volatile
+    private var hostnameLabel: String = "lincore"
+
     private val _state = MutableStateFlow(
         TerminalSessionUiState(
             id = id,
@@ -99,6 +102,15 @@ class TerminalSession(
         ),
     )
     val state: StateFlow<TerminalSessionUiState> = _state.asStateFlow()
+
+    fun updateIdentity(username: String, hostname: String) {
+        val cleanHost = hostname.trim().ifBlank { "lincore" }
+        hostnameLabel = cleanHost
+        if (mode == ShellMode.HOST_SHELL) {
+            val cleanUser = username.trim().ifBlank { "android" }
+            _state.update { it.copy(userLabel = cleanUser) }
+        }
+    }
 
     private val commandHistory = mutableListOf<String>()
     private var historyIndex = -1
@@ -138,7 +150,7 @@ class TerminalSession(
             appendLine("\u001B[36mMemory :\u001B[0m ${formatKb(s.memAvailableKb)} free / ${formatKb(s.memTotalKb)} total")
             appendLine("\u001B[36mEngine :\u001B[0m $modeDesc")
             appendLine("\u001B[90m────────────────────────────────────────────────────\u001B[0m")
-            appendLine("\u001B[90mTip: try `uname -a`, `id`, `ls -la`, `free -m`, or `sh sysinfo.sh`\u001B[0m")
+            appendLine("\u001B[90mTip: try `help`, `curl`, `wget`, `jq`, `tree`, `unzip`, `uname -a`, or `sh sysinfo.sh`\u001B[0m")
         }
         banner.trimEnd().lines().forEach { addLine(it, LineKind.BANNER) }
     }
@@ -305,7 +317,7 @@ class TerminalSession(
 
         val current = _state.value
         val displayCwd = shortenPath(current.cwd)
-        val promptPrefix = "${current.userLabel}@lincore:$displayCwd\$ "
+        val promptPrefix = "${current.userLabel}@$hostnameLabel:$displayCwd\$ "
         addLine(command, LineKind.COMMAND, promptPrefix = promptPrefix)
 
         if (process?.isProcessAlive() != true) {
@@ -316,17 +328,21 @@ class TerminalSession(
 
         scope.launch(Dispatchers.IO) {
             _state.update { it.copy(isBusy = true) }
-            if (mode == ShellMode.HOST_SHELL) {
-                val firstCmd = command.trimStart()
-                val needsDistro = Regex("""^(sudo|apt|apt-get|dpkg|apk|dnf|yum|pacman)(\s|$)""").containsMatchIn(firstCmd)
-                if (needsDistro) {
-                    val hint = if (!suPath.isNullOrBlank()) {
-                        "[tip] Android host shell (/system/bin/sh) doesn't include sudo or apt. Open 'Distros & Root', install Ubuntu/Alpine, then launch its chroot terminal to install packages."
-                    } else {
-                        "[tip] Android host shell (/system/bin/sh) doesn't include sudo or apt. Install a Linux rootfs in 'Distros & Root' (requires root chroot or a PRoot binary in Settings). Note: x86_64-only apps like DaVinci Resolve won't run natively on ARM64 phones."
-                    }
-                    addLine(hint, LineKind.SYSTEM)
-                }
+            if (mode == ShellMode.HOST_SHELL && BuiltInCliRunner.canHandle(command)) {
+                val cwdDir = File(current.cwd).takeIf { it.isDirectory } ?: homeDir
+                val res = BuiltInCliRunner.execute(
+                    rawCommand = command,
+                    cwd = cwdDir,
+                    userLabel = current.userLabel,
+                    hostnameLabel = hostnameLabel,
+                    hasRoot = !suPath.isNullOrBlank(),
+                    hasProot = !prootPath.isNullOrBlank(),
+                )
+                res.systemNotes.forEach { addLine(it, LineKind.SYSTEM) }
+                res.stdout.forEach { addLine(it, LineKind.STDOUT) }
+                res.stderr.forEach { addLine(it, LineKind.STDERR) }
+                _state.update { it.copy(isBusy = false, lastExitCode = res.exitCode) }
+                return@launch
             }
             val ok = writeRaw(command)
             if (ok && mode == ShellMode.HOST_SHELL) {

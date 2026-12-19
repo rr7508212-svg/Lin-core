@@ -85,10 +85,10 @@ data class ContextMenuRequest(
 )
 
 /**
- * Mouse-style pointer gesture modifier:
+ * Trackpad/mouse-style pointer gesture modifier:
  * - Single tap -> Left click (onLeftClick)
- * - Long press (hold) -> Right click (onRightClick with position in root coordinates)
- * - Two-finger tap -> Right click (onRightClick with midpoint in root coordinates)
+ * - Hold (long press) -> Right click when allowLongPress = true (apps, files, folders, dock items)
+ * - Two-finger simultaneous tap -> Right click when allowTwoFingerTap = true (empty desktop / folder spaces)
  *
  * Single-finger drags past touchSlop are not consumed so scrolling and dragging work naturally.
  */
@@ -97,6 +97,8 @@ fun Modifier.desktopPointerGestures(
     key: Any? = Unit,
     onLeftClick: (() -> Unit)? = null,
     onRightClick: (rootOffset: Offset) -> Unit,
+    allowLongPress: Boolean = true,
+    allowTwoFingerTap: Boolean = false,
     pass: PointerEventPass = PointerEventPass.Main,
 ): Modifier {
     val view = LocalView.current
@@ -107,7 +109,7 @@ fun Modifier.desktopPointerGestures(
             originHolder[0] = p.x
             originHolder[1] = p.y
         }
-        .pointerInput(key, onLeftClick != null) {
+        .pointerInput(key, onLeftClick != null, allowLongPress, allowTwoFingerTap) {
             val touchSlop = viewConfiguration.touchSlop
             val longPressMs = viewConfiguration.longPressTimeoutMillis
             awaitEachGesture {
@@ -122,13 +124,14 @@ fun Modifier.desktopPointerGestures(
 
                 while (true) {
                     val elapsed = (android.os.SystemClock.uptimeMillis() - downTime).coerceAtLeast(0L)
-                    val remaining = if (maxPointers == 1 && !draggedFar) {
+                    val waitForLongPress = allowLongPress && maxPointers == 1 && !draggedFar
+                    val remaining = if (waitForLongPress) {
                         (longPressMs - elapsed).coerceIn(1L, longPressMs)
                     } else {
                         Long.MAX_VALUE / 2
                     }
 
-                    val event = if (maxPointers == 1 && !draggedFar) {
+                    val event = if (waitForLongPress) {
                         withTimeoutOrNull(remaining) { awaitPointerEvent(pass = pass) }
                     } else {
                         awaitPointerEvent(pass = pass)
@@ -136,7 +139,7 @@ fun Modifier.desktopPointerGestures(
 
                     if (event == null) {
                         // Long-press fired while single finger remained steady!
-                        if (maxPointers == 1 && !draggedFar) {
+                        if (allowLongPress && maxPointers == 1 && !draggedFar) {
                             triggeredLongPress = true
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             onRightClick(Offset(originHolder[0] + startPos.x, originHolder[1] + startPos.y))
@@ -160,7 +163,7 @@ fun Modifier.desktopPointerGestures(
                         )
                         if (twoFingerInitialMidpoint == null) {
                             twoFingerInitialMidpoint = mid
-                        } else if ((mid - twoFingerInitialMidpoint).getDistance() > touchSlop * 2f) {
+                        } else if ((mid - twoFingerInitialMidpoint).getDistance() > touchSlop * 2.5f) {
                             draggedFar = true
                         }
                         twoFingerMidpoint = mid
@@ -184,7 +187,7 @@ fun Modifier.desktopPointerGestures(
                         if (!triggeredLongPress) {
                             val releaseTime = event.changes.maxOfOrNull { it.uptimeMillis } ?: downTime
                             val duration = releaseTime - downTime
-                            if (maxPointers >= 2 && !draggedFar && duration < 550L && event.changes.none { it.isConsumed }) {
+                            if (allowTwoFingerTap && maxPointers >= 2 && !draggedFar && duration < 550L && event.changes.none { it.isConsumed }) {
                                 event.changes.forEach { it.consume() }
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                 onRightClick(Offset(originHolder[0] + twoFingerMidpoint.x, originHolder[1] + twoFingerMidpoint.y))
@@ -356,7 +359,7 @@ fun DockShortcutsDialog(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "Add or remove apps shown in the bottom shortcut bar. You can also hold or two-finger tap any shortcut to remove it.",
+                    text = "Add or remove apps shown in the bottom shortcut bar. You can also hold any shortcut to open its menu.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),

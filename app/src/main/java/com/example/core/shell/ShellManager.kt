@@ -23,6 +23,17 @@ class ShellManager(
     private val _activeSessionId = MutableStateFlow<String?>(null)
     val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
 
+    @Volatile
+    private var defaultUsername: String = "android"
+    @Volatile
+    private var defaultHostname: String = "lincore"
+
+    fun updateIdentity(username: String, hostname: String) {
+        defaultUsername = username.trim().ifBlank { "android" }
+        defaultHostname = hostname.trim().ifBlank { "lincore" }
+        _sessions.value.forEach { it.updateIdentity(defaultUsername, defaultHostname) }
+    }
+
     fun ensureDefaultSession(snapshot: KernelSnapshot) {
         if (_sessions.value.isEmpty()) {
             createHostSession(snapshot)
@@ -39,7 +50,7 @@ class ShellManager(
             shellPath = snapshot.shellPath,
             scope = scope,
             initialSnapshot = snapshot,
-        )
+        ).also { it.updateIdentity(defaultUsername, defaultHostname) }
         addAndActivate(session)
         return session
     }

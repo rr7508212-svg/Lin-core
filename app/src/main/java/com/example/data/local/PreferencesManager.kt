@@ -21,6 +21,10 @@ data class UserPreferences(
     val powerProfileMode: String = "adaptive",
     val hideStatusBar: Boolean = true,
     val dockAppIds: List<String> = DEFAULT_DOCK_APP_IDS,
+    val linuxUsername: String = "",
+    val linuxDisplayName: String = "",
+    val linuxHostname: String = "lincore",
+    val selectedDistroId: String = "",
 )
 
 val DEFAULT_DOCK_APP_IDS = listOf("files", "browser", "terminal", "editor", "ui_studio", "distros")
@@ -36,6 +40,10 @@ class PreferencesManager(private val context: Context) {
         private val KEY_POWER_MODE = stringPreferencesKey("power_profile_mode")
         private val KEY_HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
         private val KEY_DOCK_APP_IDS = stringPreferencesKey("dock_app_ids")
+        private val KEY_LINUX_USERNAME = stringPreferencesKey("linux_username")
+        private val KEY_LINUX_DISPLAY_NAME = stringPreferencesKey("linux_display_name")
+        private val KEY_LINUX_HOSTNAME = stringPreferencesKey("linux_hostname")
+        private val KEY_SELECTED_DISTRO_ID = stringPreferencesKey("selected_distro_id")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -57,6 +65,10 @@ class PreferencesManager(private val context: Context) {
             powerProfileMode = prefs[KEY_POWER_MODE] ?: "adaptive",
             hideStatusBar = prefs[KEY_HIDE_STATUS_BAR] ?: true,
             dockAppIds = parsedDock,
+            linuxUsername = prefs[KEY_LINUX_USERNAME] ?: "",
+            linuxDisplayName = prefs[KEY_LINUX_DISPLAY_NAME] ?: "",
+            linuxHostname = (prefs[KEY_LINUX_HOSTNAME] ?: "lincore").ifBlank { "lincore" },
+            selectedDistroId = prefs[KEY_SELECTED_DISTRO_ID] ?: "",
         )
     }
 
@@ -94,5 +106,19 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setDockAppIds(ids: List<String>) {
         context.dataStore.edit { it[KEY_DOCK_APP_IDS] = ids.distinct().joinToString(",") }
+    }
+
+    suspend fun saveLinuxAccount(username: String, displayName: String, hostname: String) {
+        val cleanUser = username.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(24)
+        val cleanHost = hostname.trim().lowercase().replace(Regex("[^a-z0-9-]"), "").ifBlank { "lincore" }.take(24)
+        context.dataStore.edit {
+            it[KEY_LINUX_USERNAME] = cleanUser
+            it[KEY_LINUX_DISPLAY_NAME] = displayName.trim().take(40)
+            it[KEY_LINUX_HOSTNAME] = cleanHost
+        }
+    }
+
+    suspend fun setSelectedDistroId(id: String) {
+        context.dataStore.edit { it[KEY_SELECTED_DISTRO_ID] = id.trim() }
     }
 }

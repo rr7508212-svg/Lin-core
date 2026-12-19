@@ -151,6 +151,8 @@ fun FloatingWindowFrame(
                                         key = "win_title_${window.id}",
                                         onLeftClick = null,
                                         onRightClick = onTitleBarRightClick,
+                                        allowLongPress = true,
+                                        allowTwoFingerTap = false,
                                         pass = PointerEventPass.Initial,
                                     )
                                 } else {
