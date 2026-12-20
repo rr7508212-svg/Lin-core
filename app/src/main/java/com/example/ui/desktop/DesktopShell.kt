@@ -144,7 +144,6 @@ import com.example.core.winapps.PeInspector
 import com.example.ui.screens.DistrosScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.KernelScreen
-import com.example.ui.screens.ProHubScreen
 import com.example.ui.screens.RemoteSshScreen
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.TerminalScreen
@@ -334,7 +333,6 @@ fun DesktopShell(
                 add(ContextMenuEntry("Open Terminal", Icons.Outlined.Terminal) { viewModel.openApp(DesktopAppType.TERMINAL) })
                 add(ContextMenuEntry("Remote & SSH Hosts", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.REMOTE_SSH) })
                 add(ContextMenuEntry("Open Windows Apps", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.WIN_APPS) })
-                add(ContextMenuEntry("Pro Studio & Workflows", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.PRO_HUB) })
                 add(ContextMenuEntry("Tile Open Windows", Icons.Outlined.CropSquare) { viewModel.tileVisibleWindows() })
                 add(ContextMenuEntry("Open Firefox", Icons.Outlined.OpenInNew) { viewModel.openApp(DesktopAppType.BROWSER) })
                 add(ContextMenuEntry("Open Files", Icons.Outlined.FolderOpen) { viewModel.openApp(DesktopAppType.FILES) })
@@ -1133,15 +1131,6 @@ fun DesktopShell(
                                 onRunCommand = { cmd -> viewModel.executeCommand(cmd, switchToTerminal = true) },
                                 onOpenWebUrl = viewModel::openWebUrlInFirefox,
                                 onToast = viewModel::showToast,
-                            )
-                            DesktopAppType.PRO_HUB -> ProHubScreen(
-                                onLaunchWorkflow = viewModel::launchWorkflow,
-                                onTileAllWindows = viewModel::tileVisibleWindows,
-                                onOpenRemoteSsh = { viewModel.openApp(DesktopAppType.REMOTE_SSH) },
-                                onOpenWinApps = { viewModel.openApp(DesktopAppType.WIN_APPS) },
-                                onNotifyProWaitlist = {
-                                    viewModel.showToast("Ready for Google Play Billing — all Pro tools unlocked in preview")
-                                },
                             )
                             DesktopAppType.VNC -> VncAppWindow(
                                 vncClient = viewModel.vncClient,

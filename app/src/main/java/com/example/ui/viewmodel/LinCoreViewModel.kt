@@ -65,7 +65,6 @@ import com.example.ui.desktop.DesktopWindow
 import com.example.ui.desktop.FIREFOX_HOME_URL
 import com.example.ui.desktop.LinuxSettingsCategory
 import com.example.ui.desktop.WindowSnapMode
-import com.example.ui.screens.WorkspaceWorkflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1818,36 +1817,6 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
         }
         showToast("Tiled ${active.size} window${if (active.size == 1) "" else "s"}")
         scheduleAutoSave()
-    }
-
-    fun launchWorkflow(workflow: WorkspaceWorkflow) {
-        val ws = _activeWorkspace.value
-        val targetApps = when (workflow) {
-            WorkspaceWorkflow.CODING_DESK -> {
-                openWebUrlInFirefox("https://vscode.dev")
-                listOf(DesktopAppType.BROWSER, DesktopAppType.TERMINAL)
-            }
-            WorkspaceWorkflow.DEVOPS_FLEET -> listOf(
-                DesktopAppType.TERMINAL,
-                DesktopAppType.REMOTE_SSH,
-                DesktopAppType.MONITOR,
-            )
-            WorkspaceWorkflow.WINDOWS_LAB -> listOf(
-                DesktopAppType.WIN_APPS,
-                DesktopAppType.FILES,
-            )
-            WorkspaceWorkflow.CREATOR_STUDIO -> listOf(
-                DesktopAppType.UI_STUDIO,
-                DesktopAppType.EDITOR,
-            )
-        }
-        // Minimize other windows on this workspace so the launched desk feels crisp & focused
-        _windows.update { list ->
-            list.map { w -> if (w.workspace == ws) w.copy(isMinimized = w.appType !in targetApps, isMaximized = false) else w }
-        }
-        targetApps.forEach { app -> openApp(app) }
-        tileVisibleWindows()
-        showToast("Launched ${workflow.title}")
     }
 
     override fun onCleared() {

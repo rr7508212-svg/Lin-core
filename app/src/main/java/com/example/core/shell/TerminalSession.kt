@@ -199,26 +199,45 @@ class TerminalSession(
                     ProcessBuilder(su, "-c", chrootScript).directory(homeDir)
                 }
                 ShellMode.PROOT -> {
-                    val proot = prootPath ?: throw IllegalStateException("PRoot binary not configured.")
+                    val proot = prootPath ?: throw IllegalStateException(
+                        "PRoot binary not configured. Bundle libproot.so in jniLibs/arm64-v8a or set a local PRoot path in Settings -> Terminal.",
+                    )
                     val rf = rootfsPath ?: throw IllegalStateException("Rootfs path missing.")
-                    ProcessBuilder(
-                        proot,
-                        "-0",
-                        "--link2symlink",
-                        "-r", rf,
-                        "-b", "/dev",
-                        "-b", "/proc",
-                        "-b", "/sys",
-                        "-w", "/root",
-                        "/usr/bin/env", "-i",
-                        "HOME=/root",
-                        "TERM=xterm-256color",
-                        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                        "LANG=C.UTF-8",
-                        "/bin/sh",
-                    ).apply {
+                    val rfDir = File(rf)
+                    if (!rfDir.isDirectory) {
+                        throw IllegalStateException("Rootfs directory does not exist: $rf")
+                    }
+                    val prootTmpDir = File(homeDir.parentFile ?: cacheDir, "tmp").apply { mkdirs() }
+                    val hasBash = File(rfDir, "bin/bash").exists() || File(rfDir, "usr/bin/bash").exists()
+                    val shellArgs = if (hasBash) listOf("/bin/bash", "--login") else listOf("/bin/sh", "-l")
+                    val cmd = buildList {
+                        add(proot)
+                        add("--link2symlink")
+                        add("-0")
+                        add("-r")
+                        add(rf)
+                        add("-b")
+                        add("/dev")
+                        add("-b")
+                        add("/proc")
+                        add("-b")
+                        add("/sys")
+                        if (File("/sdcard").exists()) {
+                            add("-b")
+                            add("/sdcard")
+                        }
+                        add("-w")
+                        add("/root")
+                        add("/usr/bin/env")
+                        add("-i")
+                        add("HOME=/root")
+                        add("TERM=xterm-256color")
+                        add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+                        addAll(shellArgs)
+                    }
+                    ProcessBuilder(cmd).apply {
                         directory(homeDir)
-                        environment()["PROOT_TMP_DIR"] = cacheDir.absolutePath
+                        environment()["PROOT_TMP_DIR"] = prootTmpDir.absolutePath
                     }
                 }
             }
@@ -278,6 +297,12 @@ class TerminalSession(
                     it.copy(isRunning = false, isBusy = false, lastExitCode = exit, osPid = null)
                 }
                 addLine("[process exited with code $exit]", LineKind.SYSTEM)
+                if (mode == ShellMode.PROOT && exit != 0) {
+                    addLine(
+                        "[proot] Exited abnormally (code $exit). Check stderr above; binary=${prootPath ?: "unset"}, rootfs=${rootfsPath ?: "unset"}.",
+                        LineKind.STDERR,
+                    )
+                }
             }
         } catch (e: Exception) {
             _state.update { it.copy(isRunning = false, isBusy = false) }
@@ -496,6 +521,10 @@ class TerminalSession(
         close()
         clear()
         start(showBanner = showBanner)
+    }
+
+    fun appendSystemNote(text: String) {
+        addLine(text, LineKind.SYSTEM)
     }
 
     fun restoreTranscript(transcript: String, restoredCwd: String? = null) {

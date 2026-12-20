@@ -109,123 +109,54 @@ object BuiltInCliRunner {
             "md5sum" -> runDigest("MD5", args, cwd)
             "base64" -> runBase64(args, cwd)
             "help", "lpm" -> runHelp(hasRoot, hasProot)
-            "sudo" -> runSudo(args, cwd, userLabel, hostnameLabel, hasRoot, hasProot)
+            "sudo" -> runSudo(args, hasRoot, hasProot)
             "apt", "apt-get", "dpkg", "apk", "pkg", "dnf", "yum", "pacman" ->
-                runPackageNotice(cmd, args, hasRoot, hasProot)
+                runPackageNotice(cmd, hasRoot, hasProot)
             else -> BuiltInResult(127, stderr = listOf("$cmd: command not found"))
         }
     }
 
     private fun runSudo(
         args: List<String>,
-        cwd: File,
-        userLabel: String,
-        hostnameLabel: String,
         hasRoot: Boolean,
         hasProot: Boolean,
     ): BuiltInResult {
         if (args.isEmpty()) {
             return BuiltInResult(1, stderr = listOf("usage: sudo <command>"))
         }
-        val innerCmd = args.first()
-        if (innerCmd in availableTools) {
-            val res = execute(
-                rawCommand = args.joinToString(" ") { quoteIfNeeded(it) },
-                cwd = cwd,
-                userLabel = userLabel,
-                hostnameLabel = hostnameLabel,
-                hasRoot = hasRoot,
-                hasProot = hasProot,
-            )
-            return res.copy(
-                systemNotes = listOf("[note] Running built-in '$innerCmd' without root (Android host shell has no sudo).") + res.systemNotes,
-            )
-        }
-        if (innerCmd in setOf("apt", "apt-get", "dpkg", "apk", "pkg", "dnf", "yum", "pacman")) {
-            return runPackageNotice(innerCmd, args.drop(1), hasRoot, hasProot)
+        val hint = when {
+            hasRoot -> "Open 'Distros & Root' and launch a Chroot session for real root/sudo."
+            hasProot -> "Open 'Distros & Root' and launch a PRoot session for fake-root (-0) Linux commands."
+            else -> "Requires a rooted Chroot session or a bundled/local PRoot binary (configure in Settings -> Terminal)."
         }
         return BuiltInResult(
             exitCode = 1,
-            stderr = listOf("sudo: unavailable on unrooted Android host shell (/system/bin/sh)"),
-            systemNotes = listOf(
-                if (hasRoot) {
-                    "[tip] Root (su) detected — open 'Distros & Root' and launch a Chroot terminal for full sudo/root."
-                } else {
-                    "[tip] Android does not allow sudo on unrooted phones. For full Linux packages (apt/apk/npm/python/Claude Code), open 'Distros & Root' -> Unrooted Workarounds (Termux + proot-distro)."
-                },
-            ),
+            stderr = listOf("sudo: unavailable in unrooted Android host shell (/system/bin/sh)"),
+            systemNotes = listOf(hint),
         )
     }
 
     private fun runPackageNotice(
         pkgCmd: String,
-        args: List<String>,
         hasRoot: Boolean,
         hasProot: Boolean,
     ): BuiltInResult {
-        val action = args.firstOrNull()?.lowercase().orEmpty()
-        val requested = args.drop(1).filterNot { it.startsWith("-") }
-        val builtInMatches = requested.filter { it.lowercase() in availableTools }
-        val externalMissing = requested.filter { it.lowercase() !in availableTools }
-
-        val notes = mutableListOf<String>()
-
-        if (action == "list" || action == "list-builtin" || args.isEmpty()) {
-            notes += "LinCore built-in tools (ready now, no root needed):"
-            notes += "  curl, wget, jq, tree, unzip, sha256sum, md5sum, base64, whoami, hostname"
-            notes += "For full Debian/Ubuntu/Alpine packages (apt/apk/git/python3/nodejs/claude-code):"
-            notes += "  Open 'Distros & Root' -> Unrooted Workarounds (Termux + proot-distro)."
-            return BuiltInResult(0, stdout = notes)
+        val hint = when {
+            hasRoot -> "Root detected: open 'Distros & Root' and launch a Chroot session to run `$pkgCmd` natively."
+            hasProot -> "PRoot detected: open 'Distros & Root' and launch a PRoot session to run `$pkgCmd`."
+            else -> "Open 'Distros & Root' to extract Ubuntu, and use a bundled/local PRoot binary (or root Chroot) — Android blocks executing downloaded binaries from writable app data directories without one."
         }
-
-        if (builtInMatches.isNotEmpty() && externalMissing.isEmpty() && (action == "install" || action == "add")) {
-            return BuiltInResult(
-                exitCode = 0,
-                stdout = builtInMatches.map { "✓ '$it' is already built into LinCore and ready to use right now!" },
-                systemNotes = listOf("[tip] Try running `${builtInMatches.first()} --help` or `help` to see all built-in tools."),
-            )
-        }
-
-        if (builtInMatches.isNotEmpty()) {
-            notes += "✓ Already built in (no install needed): ${builtInMatches.joinToString(", ")}"
-        }
-
-        val missingLabel = if (externalMissing.isNotEmpty()) externalMissing.joinToString(" ") else "packages"
-        notes += when {
-            hasRoot ->
-                "[root available] Open 'Distros & Root', install Ubuntu/Alpine, then tap 'Chroot' to run `$pkgCmd ${args.joinToString(" ")}` natively."
-            hasProot ->
-                "[PRoot ready] Open 'Distros & Root', install Ubuntu/Alpine, then tap 'PRoot' to run `$pkgCmd ${args.joinToString(" ")}`."
-            else ->
-                "[why] Android (targetSdk 37) blocks executing downloaded native binaries in app folders without root (chroot) or a bundled PRoot engine."
-        }
-
-        if (!hasRoot && !hasProot) {
-            notes += "[workaround] Install Termux (from F-Droid) and run:"
-            notes += "  pkg update && pkg install proot-distro"
-            notes += "  proot-distro install ubuntu && proot-distro login ubuntu"
-            notes += "  apt update && apt install -y $missingLabel"
-            if (externalMissing.any { it.contains("claude", ignoreCase = true) }) {
-                notes += "[Claude Code CLI] Inside Termux Ubuntu: apt install -y nodejs npm && npm install -g @anthropic-ai/claude-code"
-            }
-            notes += "[tip] Open 'Distros & Root' for one-tap copy buttons and direct Termux launch."
-        }
-
         return BuiltInResult(
-            exitCode = if (builtInMatches.isNotEmpty() && externalMissing.isEmpty()) 0 else 1,
-            stderr = if (externalMissing.isNotEmpty()) {
-                listOf("$pkgCmd: cannot install native binary package(s) [$missingLabel] inside /system/bin/sh")
-            } else {
-                emptyList()
-            },
-            systemNotes = notes,
+            exitCode = 127,
+            stderr = listOf("$pkgCmd: no Linux rootfs session is active (currently in Android /system/bin/sh)"),
+            systemNotes = listOf(hint),
         )
     }
 
     private fun runHelp(hasRoot: Boolean, hasProot: Boolean): BuiltInResult {
         val lines = buildList {
-            add("LinCore Built-in CLI Tools (work right now without root):")
-            add("  curl <url>      Real HTTP/HTTPS client (-s, -I, -o file, -O, -X, -H, -d)")
+            add("LinCore Host Shell Utilities (pure-Kotlin, available without root):")
+            add("  curl <url>      HTTP/HTTPS client (-s, -I, -o file, -O, -X, -H, -d)")
             add("  wget <url>      Download file to current folder (-O file, -P dir)")
             add("  jq [filter]     Format or query JSON (supports `curl <url> | jq .key`)")
             add("  tree [-L n]     Print directory tree")
@@ -233,14 +164,12 @@ object BuiltInCliRunner {
             add("  sha256sum <f>   Compute SHA-256 checksum")
             add("  md5sum <f>      Compute MD5 checksum")
             add("  base64 [-d] <f> Encode or decode Base64")
-            add("  whoami          Show your local Linux username")
+            add("  whoami          Show your local username")
             add("  hostname        Show your local device hostname")
-            add("  lpm list        List built-in tools & package manager status")
             add("")
-            add("Linux Rootfs Status: root=${if (hasRoot) "READY" else "no"} | PRoot=${if (hasProot) "READY" else "not set"}")
+            add("Linux Rootfs Status: root=${if (hasRoot) "READY" else "no"} | PRoot=${if (hasProot) "READY" else "not configured"}")
             if (!hasRoot && !hasProot) {
-                add("Run inside LinCore (no root): open 'Distros & Root' for Claude, Ubuntu VM (Codespaces w/ real sudo apt + Claude Code CLI), VS Code, Colab, StackBlitz & Photopea.")
-                add("Or for local offline Ubuntu: 'Distros & Root' -> Unrooted Workarounds (Termux + proot-distro).")
+                add("For real apt, git, node, npm, python3, and Claude Code CLI, launch a Chroot (root) or PRoot (bundled/local libproot.so) session from 'Distros & Root', or use Termux + proot-distro.")
             }
         }
         return BuiltInResult(0, stdout = lines)

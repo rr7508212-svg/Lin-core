@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -178,6 +179,23 @@ fun TerminalScreen(
         session.sendCommand(cmd)
     }
 
+    val devToolsCmd =
+        "apt update && apt install -y curl git gnupg nodejs npm python3 && npm install -g @anthropic-ai/claude-code"
+
+    fun runSetupDevTools() {
+        val session = activeSession ?: return
+        if (session.mode == ShellMode.HOST_SHELL) {
+            session.appendSystemNote(
+                "[Setup dev tools] Requires an active Ubuntu/Debian rootfs session (PRoot or Chroot). " +
+                    "Open 'Distros & Root' to install/launch one, then tap 'Setup dev tools' again.",
+            )
+            onToast("Launch a PRoot or Chroot Ubuntu session first")
+        } else {
+            session.sendCommand(devToolsCmd)
+            onToast("Running dev tools setup…")
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -296,6 +314,14 @@ fun TerminalScreen(
                                 onClick = {
                                     menuExpanded = false
                                     activeSession?.sendInterrupt()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Setup dev tools") },
+                                leadingIcon = { Icon(Icons.Outlined.Build, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    runSetupDevTools()
                                 },
                             )
                             DropdownMenuItem(
@@ -545,6 +571,13 @@ fun TerminalScreen(
                     palette = palette,
                     testTag = "key_clear",
                     onClick = { activeSession?.clear() },
+                )
+                ExtraKeyChip(
+                    label = "Setup dev tools",
+                    palette = palette,
+                    active = activeSession?.mode != ShellMode.HOST_SHELL,
+                    testTag = "setup_dev_tools_button",
+                    onClick = { runSetupDevTools() },
                 )
             }
         }

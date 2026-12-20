@@ -2,6 +2,7 @@ package com.example.core.distro
 
 import android.content.Context
 import android.net.Uri
+import android.os.StatFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,10 @@ data class InstalledDistroStats(
 )
 
 class DistroManager(private val context: Context) {
+    companion object {
+        const val MIN_FREE_SPACE_BYTES: Long = 2L * 1024L * 1024L * 1024L // 2 GB
+    }
+
     val distrosRootDir: File = File(context.filesDir, "distros").also { it.mkdirs() }
 
     private val client = OkHttpClient.Builder()
@@ -85,6 +90,7 @@ class DistroManager(private val context: Context) {
         val targetRootfs = getRootfsDir(template.id)
 
         try {
+            ensureSufficientDiskSpace(template.id, template.name)
             _installState.value = DistroInstallState.Downloading(template.id, template.name, 0L, -1L, 0L)
             var request = Request.Builder()
                 .url(url)
@@ -216,6 +222,7 @@ class DistroManager(private val context: Context) {
             displayName.endsWith(".tgz", ignoreCase = true)
 
         try {
+            ensureSufficientDiskSpace(distroId, displayName)
             targetRootfs.mkdirs()
             _installState.value = DistroInstallState.Extracting(distroId, displayName, 0, "Reading local archive...")
             val input = context.contentResolver.openInputStream(uri)
@@ -334,18 +341,33 @@ class DistroManager(private val context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private fun ensureSufficientDiskSpace(distroId: String, name: String) {
+        val available = runCatching {
+            val stat = StatFs(context.filesDir.absolutePath)
+            stat.availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
+        if (available < MIN_FREE_SPACE_BYTES) {
+            val availMb = available / (1024L * 1024L)
+            val msg = "Not enough storage for $name (${availMb} MB free, at least 2 GB required)."
+            _installState.value = DistroInstallState.Failed(distroId, name, msg)
+            throw IllegalStateException(msg)
+        }
+    }
+
     private fun ensureBasicConfigs(rootfsDir: File) {
         val etcDir = File(rootfsDir, "etc").also { it.mkdirs() }
         val resolv = File(etcDir, "resolv.conf")
-        if (!resolv.exists() || resolv.length() == 0L) {
+        if (!resolv.isFile || resolv.length() == 0L) {
             runCatching {
-                resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+                if (resolv.exists()) resolv.delete()
+                resolv.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
             }
         }
         val hosts = File(etcDir, "hosts")
-        if (!hosts.exists() || hosts.length() == 0L) {
+        if (!hosts.isFile || hosts.length() == 0L) {
             runCatching {
-                hosts.writeText("127.0.0.1 localhost lincore\n::1 localhost ip6-localhost\n")
+                if (hosts.exists()) hosts.delete()
+                hosts.writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost\n")
             }
         }
         File(rootfsDir, "root").mkdirs()

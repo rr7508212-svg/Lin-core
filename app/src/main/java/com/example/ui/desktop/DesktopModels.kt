@@ -13,7 +13,6 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Window
-import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class WindowSnapMode(val label: String) {
@@ -39,7 +38,6 @@ enum class DesktopAppType(
     DISTROS("distros", "Distros & Root", "Distros", 0.94f, 0.76f),
     WIN_APPS("win_apps", "Windows Apps", "WinApps", 0.94f, 0.78f),
     REMOTE_SSH("remote_ssh", "Remote & SSH", "SSH", 0.92f, 0.76f),
-    PRO_HUB("pro_hub", "Pro Studio", "Pro", 0.94f, 0.78f),
     VNC("vnc", "Local Display", "Display", 0.96f, 0.74f),
     UI_STUDIO("ui_studio", "UI Studio", "UI Studio", 0.95f, 0.78f),
     ROOT_GUIDE("root_guide", "Root Assistant", "Root Guide", 0.94f, 0.76f),
@@ -54,7 +52,6 @@ enum class DesktopAppType(
         DISTROS -> Icons.Outlined.Layers
         WIN_APPS -> Icons.Outlined.Window
         REMOTE_SSH -> Icons.Outlined.Dns
-        PRO_HUB -> Icons.Outlined.WorkspacePremium
         VNC -> Icons.Outlined.DesktopWindows
         UI_STUDIO -> Icons.Outlined.Palette
         ROOT_GUIDE -> Icons.Outlined.Security
