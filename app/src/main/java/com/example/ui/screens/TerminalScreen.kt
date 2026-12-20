@@ -56,7 +56,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,8 +74,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -120,13 +124,20 @@ fun TerminalScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val inputFocusRequester = remember { FocusRequester() }
     val palette = remember(preferences.terminalPaletteId) {
         terminalPaletteById(preferences.terminalPaletteId)
     }
     val activeSession = sessions.firstOrNull { it.id == activeSessionId } ?: sessions.firstOrNull()
-    val sessionState = activeSession?.state?.collectAsStateWithLifecycle()?.value
+    val sessionState = if (activeSession != null) {
+        key(activeSession.id) {
+            activeSession.state.collectAsStateWithLifecycle().value
+        }
+    } else {
+        null
+    }
 
     var localInputText by rememberSaveable { mutableStateOf("") }
     val inputText = externalInputText ?: localInputText
@@ -158,11 +169,31 @@ fun TerminalScreen(
         }
     }
     val listState = rememberLazyListState()
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+
+    // Debounce viewport resize events, clamp to >= 1x1, and ignore dead sessions
+    LaunchedEffect(activeSession?.id, sessionState?.isRunning, viewportWidthPx, viewportHeightPx, liveFontSizeSp) {
+        val session = activeSession ?: return@LaunchedEffect
+        if (sessionState?.isRunning != true) return@LaunchedEffect
+        if (viewportWidthPx <= 0 || viewportHeightPx <= 0) return@LaunchedEffect
+        delay(80L)
+        val charWidthPx = with(density) { (liveFontSizeSp.coerceIn(9.5f, 22f) * 0.62f).dp.toPx() }.coerceAtLeast(1f)
+        val lineHeightPx = with(density) { (liveFontSizeSp.coerceIn(9.5f, 22f) * 1.42f).dp.toPx() }.coerceAtLeast(1f)
+        val cols = (viewportWidthPx / charWidthPx).toInt().coerceAtLeast(1)
+        val rows = (viewportHeightPx / lineHeightPx).toInt().coerceAtLeast(1)
+        session.resize(cols, rows)
+    }
 
     val lineCount = sessionState?.lines?.size ?: 0
     LaunchedEffect(activeSessionId, lineCount, preferences.autoScroll) {
         if (preferences.autoScroll && lineCount > 0) {
-            listState.animateScrollToItem(lineCount - 1)
+            runCatching {
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) {
+                    listState.animateScrollToItem((lineCount - 1).coerceIn(0, total - 1))
+                }
+            }
         }
     }
 
@@ -405,6 +436,10 @@ fun TerminalScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .background(palette.background)
+                .onSizeChanged { size ->
+                    viewportWidthPx = size.width.coerceAtLeast(0)
+                    viewportHeightPx = size.height.coerceAtLeast(0)
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

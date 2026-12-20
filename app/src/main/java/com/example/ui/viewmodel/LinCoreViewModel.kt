@@ -531,6 +531,7 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun moveWindow(windowId: String, dx: Float, dy: Float) {
+        if (!dx.isFinite() || !dy.isFinite()) return
         _windows.update { list ->
             list.map { w ->
                 if (w.id == windowId) {
@@ -545,12 +546,17 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun resizeWindow(windowId: String, dw: Float, dh: Float) {
+        if (!dw.isFinite() || !dh.isFinite()) return
         _windows.update { list ->
             list.map { w ->
                 if (w.id == windowId) {
+                    val maxW = (1f - w.xFraction.coerceIn(0f, 0.9f)).coerceAtLeast(0.1f)
+                    val minW = minOf(0.45f, maxW)
+                    val maxH = (1f - w.yFraction.coerceIn(0f, 0.9f)).coerceAtLeast(0.1f)
+                    val minH = minOf(0.32f, maxH)
                     w.copy(
-                        widthFraction = (w.widthFraction + dw).coerceIn(0.45f, 1f - w.xFraction),
-                        heightFraction = (w.heightFraction + dh).coerceIn(0.32f, 1f - w.yFraction),
+                        widthFraction = (w.widthFraction + dw).coerceIn(minW, maxW),
+                        heightFraction = (w.heightFraction + dh).coerceIn(minH, maxH),
                     )
                 } else w
             }
@@ -1679,22 +1685,43 @@ class LinCoreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun runWindowsAppViaWine(report: PeInspectionReport) {
+        if (!report.isValidBinary) {
+            showToast(report.compatibilityNote)
+            return
+        }
         val snap = _kernelSnapshot.value
         val distro = installedDistros.value.firstOrNull()
-        val pkgMgr = distro?.packageManager ?: "apt"
+        val rootfsDir = distro?.let { File(it.rootfsPath) }
+        val hasRealRootfs = distro != null && rootfsDir != null && rootfsDir.isDirectory
+        val canUseProot = snap.isProotAvailable
+        val canUseChroot = snap.isRootAvailable
+        if (!hasRealRootfs || (!canUseProot && !canUseChroot)) {
+            showToast("Set up Linux environment first")
+            return
+        }
+        val pkgMgr = distro.packageManager
         val scriptFile = File(windowsAppManager.windowsAppsDir, "run_${report.file.nameWithoutExtension}.sh")
         runCatching {
             scriptFile.writeText(windowsAppManager.buildWineSetupScript(report, pkgMgr))
             scriptFile.setExecutable(true)
         }
-        if (distro != null && (snap.isRootAvailable || snap.isProotAvailable)) {
+        viewModelScope.launch {
+            val mode = if (canUseChroot) ShellMode.CHROOT else ShellMode.PROOT
+            if (mode == ShellMode.CHROOT) {
+                RootManager.mountChroot(rootfsDir, fileManager.downloadsDir)
+                activeMountedDistroId = distro.id
+                _chrootStates.update { it + (distro.id to ChrootMountState.MOUNTED) }
+            }
+            val session = shellManager.createRootfsSession(
+                snapshot = snap,
+                distroName = distro.name,
+                rootfsDir = rootfsDir,
+                mode = mode,
+                customProotPath = preferences.value.customProotPath,
+            )
             openApp(DesktopAppType.TERMINAL)
-            val mode = if (snap.isRootAvailable) ShellMode.CHROOT else ShellMode.PROOT
-            launchDistro(distro, mode)
-            executeCommand(windowsAppManager.buildWineLaunchCommand(report), switchToTerminal = true)
+            session.sendCommand(windowsAppManager.buildWineLaunchCommand(report))
             showToast("Launching ${report.fileName} via Wine…")
-        } else {
-            showToast("Install Winlator or configure root/PRoot to execute ${report.fileName}")
         }
     }
 

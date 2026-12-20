@@ -127,19 +127,24 @@ object PeInspector {
 
                 // Check DOS MZ signature (0x4D, 0x5A)
                 if (head[0] != 0x4D.toByte() || head[1] != 0x5A.toByte()) {
+                    val sampleLen = size.coerceAtMost(256L).toInt()
+                    val sample = ByteArray(sampleLen)
+                    raf.seek(0L)
+                    raf.readFully(sample)
+                    val reason = describeNonPeContent(sample)
                     return@use PeInspectionReport(
                         file = file,
                         fileName = file.name,
                         sizeBytes = size,
                         kind = WindowsFileKind.PE_EXE,
                         isValidBinary = false,
-                        bitness = "Unknown",
+                        bitness = "Invalid",
                         architecture = "Non-PE",
                         subsystem = "Unknown",
                         sectionCount = 0,
                         sha256Short = shaShort,
-                        compatibilityNote = "Missing MZ header — file may be corrupted or an HTML error page instead of an .exe.",
-                        recommendedRunner = "Re-download from direct link",
+                        compatibilityNote = reason,
+                        recommendedRunner = "Use a direct .exe/.msi download link",
                     )
                 }
 
@@ -271,6 +276,35 @@ object PeInspector {
                 compatibilityNote = "Could not parse headers: ${err.message ?: "I/O error"}",
                 recommendedRunner = "Check file",
             )
+        }
+    }
+
+    internal fun describeNonPeContent(sample: ByteArray): String {
+        val trimmedText = runCatching {
+            String(sample, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        }.getOrDefault("")
+        val lower = trimmedText.lowercase()
+        val hexHead = sample.take(4).joinToString(" ") { "%02X".format(it) }.ifBlank { "empty" }
+        return when {
+            lower.startsWith("<!doctype html") || lower.startsWith("<html") ||
+                lower.startsWith("<head") || lower.startsWith("<body") ->
+                "Server returned HTML, not an exe (missing MZ header; starts with HTML markup)."
+            lower.startsWith("<?xml") || lower.startsWith("<error") ->
+                "Server returned XML instead of an exe (missing MZ header)."
+            lower.startsWith("{") || lower.startsWith("[") ->
+                "Server returned JSON instead of an exe (missing MZ header)."
+            sample.size >= 4 && sample[0] == 0x7F.toByte() && sample[1] == 'E'.code.toByte() &&
+                sample[2] == 'L'.code.toByte() && sample[3] == 'F'.code.toByte() ->
+                "File is a Linux ELF binary, not a Windows PE executable (missing MZ header)."
+            sample.size >= 4 && sample[0] == 'P'.code.toByte() && sample[1] == 'K'.code.toByte() ->
+                "File is a ZIP/archive, not a standalone .exe (missing MZ header)."
+            trimmedText.isNotEmpty() && sample.all { b ->
+                val v = b.toInt() and 0xFF
+                v == 9 || v == 10 || v == 13 || v in 32..126
+            } ->
+                "File contains plain text instead of an exe (missing MZ header; starts with '${trimmedText.take(28)}')."
+            else ->
+                "Not a valid Windows PE executable — missing MZ header (first bytes: $hexHead)."
         }
     }
 

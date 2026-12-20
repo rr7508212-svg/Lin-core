@@ -307,15 +307,23 @@ fun WinAppsScreen(
                     report = report,
                     canRunLocallyWithWine = canRunLocallyWithWine,
                     onRun = {
-                        if (canRunLocallyWithWine) {
+                        if (!report.isValidBinary) {
+                            onToast(report.compatibilityNote)
+                        } else if (canRunLocallyWithWine) {
                             onRunViaWine(report)
                         } else {
+                            onToast("Set up Linux environment first")
                             launchGuideReport = report
                         }
                     },
                     onInspect = { inspectedReport = report },
                     onCopyScript = {
-                        copyToClipboard("Wine launch script", onCopyLaunchScript(report))
+                        if (canRunLocallyWithWine) {
+                            copyToClipboard("Wine launch script", onCopyLaunchScript(report))
+                        } else {
+                            onToast("Set up Linux environment first")
+                            launchGuideReport = report
+                        }
                     },
                     onDelete = { pendingDelete = report },
                 )
@@ -397,12 +405,24 @@ fun WinAppsScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = rep.isValidBinary,
                     onClick = {
                         inspectedReport = null
-                        if (canRunLocallyWithWine) onRunViaWine(rep) else launchGuideReport = rep
+                        if (canRunLocallyWithWine) {
+                            onRunViaWine(rep)
+                        } else {
+                            onToast("Set up Linux environment first")
+                            launchGuideReport = rep
+                        }
                     },
                 ) {
-                    Text(if (canRunLocallyWithWine) "Run via Wine" else "Launch Options")
+                    Text(
+                        when {
+                            !rep.isValidBinary -> "Invalid PE"
+                            canRunLocallyWithWine -> "Run via Wine"
+                            else -> "Set up Linux first"
+                        },
+                    )
                 }
             },
             dismissButton = {
@@ -423,7 +443,7 @@ fun WinAppsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Android (targetSdk 37) blocks unrooted apps from executing downloaded Windows binaries directly. ${rep.compatibilityNote}",
+                        text = "Set up Linux environment first. Wine commands only run once a PRoot (or rooted Chroot) Linux rootfs is installed — they will not run in the Android host shell. ${rep.compatibilityNote}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -641,14 +661,17 @@ private fun WindowsDownloadBanner(
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val container = when (state) {
-        is WindowsDownloadState.Failed -> MaterialTheme.colorScheme.errorContainer
-        is WindowsDownloadState.Completed -> MaterialTheme.colorScheme.primaryContainer
+    val isCompletedValid = state is WindowsDownloadState.Completed && state.report.isValidBinary
+    val container = when {
+        state is WindowsDownloadState.Failed -> MaterialTheme.colorScheme.errorContainer
+        state is WindowsDownloadState.Completed && !state.report.isValidBinary -> MaterialTheme.colorScheme.errorContainer
+        isCompletedValid -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.secondaryContainer
     }
-    val fg = when (state) {
-        is WindowsDownloadState.Failed -> MaterialTheme.colorScheme.onErrorContainer
-        is WindowsDownloadState.Completed -> MaterialTheme.colorScheme.onPrimaryContainer
+    val fg = when {
+        state is WindowsDownloadState.Failed -> MaterialTheme.colorScheme.onErrorContainer
+        state is WindowsDownloadState.Completed && !state.report.isValidBinary -> MaterialTheme.colorScheme.onErrorContainer
+        isCompletedValid -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
     Card(
@@ -673,12 +696,17 @@ private fun WindowsDownloadBanner(
                             Text(detail, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.85f))
                         }
                         is WindowsDownloadState.Completed -> {
-                            Text("Downloaded ${state.file.name}", style = MaterialTheme.typography.titleSmall, color = fg)
-                            Text(
-                                "${state.report.badgeLabel} · ${formatBytes(state.report.sizeBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = fg.copy(alpha = 0.85f),
-                            )
+                            if (state.report.isValidBinary) {
+                                Text("Downloaded ${state.file.name}", style = MaterialTheme.typography.titleSmall, color = fg)
+                                Text(
+                                    "${state.report.badgeLabel} · ${formatBytes(state.report.sizeBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = fg.copy(alpha = 0.85f),
+                                )
+                            } else {
+                                Text("Invalid file: ${state.file.name}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                                Text(state.report.compatibilityNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
                         }
                         is WindowsDownloadState.Failed -> {
                             Text("Failed: ${state.name}", style = MaterialTheme.typography.titleSmall, color = fg)
@@ -692,8 +720,13 @@ private fun WindowsDownloadBanner(
                         Icon(Icons.Outlined.Close, contentDescription = "Cancel download", tint = fg)
                     }
                 } else {
+                    val isSuccess = state is WindowsDownloadState.Completed && state.report.isValidBinary
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = "Dismiss", tint = fg)
+                        Icon(
+                            imageVector = if (isSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.Close,
+                            contentDescription = "Dismiss",
+                            tint = fg,
+                        )
                     }
                 }
             }
@@ -776,13 +809,21 @@ private fun DownloadedWinAppCard(
             ) {
                 Button(
                     onClick = onRun,
+                    enabled = report.isValidBinary,
                     modifier = Modifier
                         .weight(1f)
                         .springPressScale(pressedScale = 0.94f, key = "run_${report.fileName}"),
                 ) {
                     Icon(Icons.Outlined.PlayArrow, null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (canRunLocallyWithWine) "Run (Wine)" else "Run Options", maxLines = 1)
+                    Text(
+                        text = when {
+                            !report.isValidBinary -> "Invalid PE"
+                            canRunLocallyWithWine -> "Run (Wine)"
+                            else -> "Set up Linux first"
+                        },
+                        maxLines = 1,
+                    )
                 }
                 IconButton(onClick = onInspect) {
                     Icon(Icons.Outlined.Info, contentDescription = "Inspect PE headers")

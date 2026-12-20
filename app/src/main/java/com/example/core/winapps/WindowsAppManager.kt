@@ -145,10 +145,13 @@ class WindowsAppManager(
             activeCall = call
 
             call.execute().use { resp ->
+                val httpCode = resp.code
+                val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Server returned HTTP ${resp.code} for $guessedName.")
+                    val hint = if (contentType.contains("html")) " (server returned HTML)" else ""
+                    throw IllegalStateException("Server returned HTTP $httpCode ${resp.message}$hint for $guessedName.")
                 }
-                val body = resp.body ?: throw IllegalStateException("Empty download response.")
+                val body = resp.body ?: throw IllegalStateException("Empty download response (HTTP $httpCode).")
                 val finalName = guessFileName(resp.request.url.toString(), resp.header("Content-Disposition"))
                 val destFile = uniqueTargetFile(windowsAppsDir, finalName)
                 val total = body.contentLength()
@@ -180,11 +183,35 @@ class WindowsAppManager(
                     }
                 }
 
+                val validationFailure = validateDownloadedFile(
+                    file = tmpFile,
+                    expectedName = finalName,
+                    httpCode = httpCode,
+                    contentType = contentType,
+                )
+                if (validationFailure != null) {
+                    runCatching { tmpFile.delete() }
+                    _downloadState.value = WindowsDownloadState.Failed(
+                        name = displayName,
+                        message = validationFailure,
+                    )
+                    return Result.failure(IllegalStateException(validationFailure))
+                }
+
                 if (!tmpFile.renameTo(destFile)) {
                     tmpFile.copyTo(destFile, overwrite = true)
                     tmpFile.delete()
                 }
                 val report = PeInspector.inspect(destFile)
+                if (!report.isValidBinary) {
+                    val reason = "${report.compatibilityNote} (HTTP $httpCode, Content-Type: ${contentType.ifBlank { "unknown" }})"
+                    runCatching { destFile.delete() }
+                    _downloadState.value = WindowsDownloadState.Failed(
+                        name = displayName,
+                        message = reason,
+                    )
+                    return Result.failure(IllegalStateException(reason))
+                }
                 _downloadState.value = WindowsDownloadState.Completed(destFile, report)
                 Result.success(report)
             }
@@ -204,8 +231,75 @@ class WindowsAppManager(
         }
     }
 
+    internal fun validateDownloadedFile(
+        file: File,
+        expectedName: String,
+        httpCode: Int,
+        contentType: String,
+    ): String? {
+        val ctLabel = contentType.ifBlank { "unknown" }
+        val lowerName = expectedName.lowercase()
+        val head = runCatching {
+            file.inputStream().use { input ->
+                val b = ByteArray(256)
+                val n = input.read(b)
+                if (n > 0) b.copyOf(n) else ByteArray(0)
+            }
+        }.getOrDefault(ByteArray(0))
+
+        if (head.isEmpty()) {
+            return "Downloaded file is empty (HTTP $httpCode, Content-Type: $ctLabel)."
+        }
+
+        val isHtmlType = contentType.contains("text/html") || contentType.contains("application/xhtml")
+        val isJsonType = contentType.contains("application/json")
+        val isTextType = contentType.startsWith("text/") && !isHtmlType
+        val isExeOrDll = lowerName.endsWith(".exe") || lowerName.endsWith(".dll")
+        val isMsi = lowerName.endsWith(".msi")
+        val isZip = lowerName.endsWith(".zip")
+
+        val hasMz = head.size >= 2 && head[0] == 0x4D.toByte() && head[1] == 0x5A.toByte()
+        val hasMsiMagic = head.size >= 8 &&
+            head[0] == 0xD0.toByte() && head[1] == 0xCF.toByte() &&
+            head[2] == 0x11.toByte() && head[3] == 0xE0.toByte() &&
+            head[4] == 0xA1.toByte() && head[5] == 0xB1.toByte() &&
+            head[6] == 0x1A.toByte() && head[7] == 0xE1.toByte()
+        val hasZipMagic = head.size >= 4 &&
+            head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+
+        if (isHtmlType) {
+            return "Server returned HTML, not an exe (HTTP $httpCode, Content-Type: $ctLabel)."
+        }
+        if (isJsonType) {
+            return "Server returned JSON, not an exe (HTTP $httpCode, Content-Type: $ctLabel)."
+        }
+        if (isTextType && (isExeOrDll || isMsi || isZip)) {
+            return "Server returned text instead of a Windows binary (HTTP $httpCode, Content-Type: $ctLabel)."
+        }
+        if (isZip) {
+            return if (!hasZipMagic) {
+                "Invalid ZIP archive: missing PK header (HTTP $httpCode, Content-Type: $ctLabel)."
+            } else {
+                null
+            }
+        }
+        if (isMsi) {
+            return if (!hasMsiMagic) {
+                val detail = PeInspector.describeNonPeContent(head)
+                "$detail (Expected MSI OLE header; HTTP $httpCode, Content-Type: $ctLabel)."
+            } else {
+                null
+            }
+        }
+        if (!hasMz) {
+            val detail = PeInspector.describeNonPeContent(head)
+            return "$detail (HTTP $httpCode, Content-Type: $ctLabel)."
+        }
+        return null
+    }
+
     suspend fun importLocalWindowsFile(uri: Uri): Result<PeInspectionReport> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             windowsAppsDir.mkdirs()
             val name = queryDisplayName(uri) ?: "imported_app.exe"
             val sanitized = name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -215,8 +309,20 @@ class WindowsAppManager(
                     input.copyTo(output, bufferSize = 32 * 1024)
                 }
             } ?: throw IllegalStateException("Could not read selected file.")
-            PeInspector.inspect(dest)
+            val report = PeInspector.inspect(dest)
+            if (!report.isValidBinary) {
+                runCatching { dest.delete() }
+                throw IllegalStateException(report.compatibilityNote)
+            }
+            report
         }
+        result.onFailure { err ->
+            _downloadState.value = WindowsDownloadState.Failed(
+                name = queryDisplayName(uri) ?: "Imported file",
+                message = err.message ?: "Invalid Windows binary",
+            )
+        }
+        result
     }
 
     suspend fun deleteFile(file: File): Boolean = withContext(Dispatchers.IO) {

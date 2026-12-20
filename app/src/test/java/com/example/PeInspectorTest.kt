@@ -69,6 +69,7 @@ class PeInspectorTest {
         val report = PeInspector.inspect(fake)
         assertFalse(report.isValidBinary)
         assertEquals("Non-PE", report.architecture)
+        assertTrue(report.compatibilityNote.contains("HTML, not an exe", ignoreCase = true))
     }
 
     @Test

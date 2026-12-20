@@ -75,7 +75,7 @@ object LinCoreMotion {
     )
 
     val DpSpring = spring<Dp>(
-        dampingRatio = 0.86f,
+        dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 380f,
     )
 

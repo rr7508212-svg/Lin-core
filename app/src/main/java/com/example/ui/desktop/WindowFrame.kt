@@ -141,6 +141,11 @@ fun FloatingWindowFrame(
         label = "win_focus_scale_${window.id}",
     )
 
+    val safeCorner = corner.coerceAtLeast(0.dp)
+    val safeBorderWidth = borderWidth.coerceAtLeast(0.dp)
+    val safeElevation = elevation.coerceAtLeast(0.dp)
+    val safeMaxProgress = maxProgress.coerceIn(0f, 1f)
+
     // Drag offsets are mutated in gesture callbacks and read exclusively inside graphicsLayer
     // so dragging never triggers recomposition or relayout of the window content.
     val dragDxState = remember(window.id, window.xFraction) { mutableFloatStateOf(0f) }
@@ -149,9 +154,12 @@ fun FloatingWindowFrame(
     var resizeDwPx by remember(window.id, window.widthFraction) { mutableFloatStateOf(0f) }
     var resizeDhPx by remember(window.id, window.heightFraction) { mutableFloatStateOf(0f) }
 
+    val snapPositionAfterDrag = remember(window.xFraction, window.yFraction, lastDragEndMs) {
+        android.os.SystemClock.uptimeMillis() - lastDragEndMs < 200L
+    }
     val animX by animateFloatAsState(
-        targetValue = window.xFraction,
-        animationSpec = if (android.os.SystemClock.uptimeMillis() - lastDragEndMs < 200L) {
+        targetValue = window.xFraction.takeIf { it.isFinite() }?.coerceIn(0f, 0.95f) ?: 0f,
+        animationSpec = if (snapPositionAfterDrag) {
             androidx.compose.animation.core.snap()
         } else {
             LinCoreMotion.SmoothSpring
@@ -159,8 +167,8 @@ fun FloatingWindowFrame(
         label = "win_x_${window.id}",
     )
     val animY by animateFloatAsState(
-        targetValue = window.yFraction,
-        animationSpec = if (android.os.SystemClock.uptimeMillis() - lastDragEndMs < 200L) {
+        targetValue = window.yFraction.takeIf { it.isFinite() }?.coerceIn(0f, 0.95f) ?: 0f,
+        animationSpec = if (snapPositionAfterDrag) {
             androidx.compose.animation.core.snap()
         } else {
             LinCoreMotion.SmoothSpring
@@ -168,55 +176,63 @@ fun FloatingWindowFrame(
         label = "win_y_${window.id}",
     )
     val animW by animateFloatAsState(
-        targetValue = window.widthFraction,
+        targetValue = window.widthFraction.takeIf { it.isFinite() }?.coerceIn(0.2f, 1f) ?: 0.9f,
         animationSpec = LinCoreMotion.SmoothSpring,
         label = "win_w_${window.id}",
     )
     val animH by animateFloatAsState(
-        targetValue = window.heightFraction,
+        targetValue = window.heightFraction.takeIf { it.isFinite() }?.coerceIn(0.2f, 1f) ?: 0.7f,
         animationSpec = LinCoreMotion.SmoothSpring,
         label = "win_h_${window.id}",
     )
 
-    val minWinWPx = with(density) { 180.dp.toPx() }
-    val minWinHPx = with(density) { 150.dp.toPx() }
-    val normalW = (canvasWidthPx * animW + resizeDwPx).coerceAtLeast(minWinWPx)
-    val normalH = (canvasHeightPx * animH + resizeDhPx).coerceAtLeast(minWinHPx)
-    val normalX = (canvasWidthPx * animX).coerceIn(0f, (canvasWidthPx - normalW).coerceAtLeast(0f))
-    val normalY = (canvasHeightPx * animY).coerceIn(0f, (canvasHeightPx - normalH).coerceAtLeast(0f))
+    val safeCanvasW = canvasWidthPx.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val safeCanvasH = canvasHeightPx.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val minWinWPx = minOf(with(density) { 180.dp.toPx() }, safeCanvasW)
+    val minWinHPx = minOf(with(density) { 150.dp.toPx() }, safeCanvasH)
+    val normalW = (safeCanvasW * animW.coerceIn(0.1f, 1f) + resizeDwPx).coerceIn(minWinWPx, safeCanvasW)
+    val normalH = (safeCanvasH * animH.coerceIn(0.1f, 1f) + resizeDhPx).coerceIn(minWinHPx, safeCanvasH)
+    val normalX = (safeCanvasW * animX.coerceIn(0f, 1f)).coerceIn(0f, (safeCanvasW - normalW).coerceAtLeast(0f))
+    val normalY = (safeCanvasH * animY.coerceIn(0f, 1f)).coerceIn(0f, (safeCanvasH - normalH).coerceAtLeast(0f))
 
-    val winW = lerp(normalW, canvasWidthPx, maxProgress)
-    val winH = lerp(normalH, canvasHeightPx, maxProgress)
-    val basePosX = lerp(normalX, 0f, maxProgress)
-    val basePosY = lerp(normalY, 0f, maxProgress)
+    val winW = lerp(normalW, safeCanvasW, safeMaxProgress).coerceIn(1f, safeCanvasW)
+    val winH = lerp(normalH, safeCanvasH, safeMaxProgress).coerceIn(1f, safeCanvasH)
+    val basePosX = lerp(normalX, 0f, safeMaxProgress).coerceAtLeast(0f)
+    val basePosY = lerp(normalY, 0f, safeMaxProgress).coerceAtLeast(0f)
 
-    val widthDp = with(density) { winW.toDp() }
-    val heightDp = with(density) { winH.toDp() }
-    val windowShape = RoundedCornerShape(corner)
+    val widthDp = with(density) { winW.toDp() }.coerceAtLeast(1.dp)
+    val heightDp = with(density) { winH.toDp() }.coerceAtLeast(1.dp)
+    val windowShape = RoundedCornerShape(safeCorner)
 
     Surface(
         color = windowBgColor.copy(alpha = shellConfig.windowOpacity),
         shape = windowShape,
-        shadowElevation = elevation,
+        shadowElevation = safeElevation,
         tonalElevation = if (isFocused) 4.dp else 1.dp,
         modifier = modifier
             .offset { IntOffset(basePosX.roundToInt(), basePosY.roundToInt()) }
             .width(widthDp)
             .height(heightDp)
             .graphicsLayer {
-                val maxDx = (canvasWidthPx - winW).coerceAtLeast(0f)
-                val maxDy = (canvasHeightPx - winH).coerceAtLeast(0f)
+                val maxDx = (safeCanvasW - winW).coerceAtLeast(0f)
+                val maxDy = (safeCanvasH - winH).coerceAtLeast(0f)
                 val clampedX = (basePosX + dragDxState.floatValue).coerceIn(0f, maxDx)
                 val clampedY = (basePosY + dragDyState.floatValue).coerceIn(0f, maxDy)
                 translationX = if (window.isMaximized) 0f else (clampedX - basePosX)
                 translationY = (if (window.isMaximized) 0f else (clampedY - basePosY)) +
-                    (1f - mountProgress) * 18.dp.toPx()
-                val scale = lerp(0.94f, 1f, mountProgress) * focusScale
+                    (1f - mountProgress.coerceIn(0f, 1f)) * 18.dp.toPx()
+                val scale = (lerp(0.94f, 1f, mountProgress.coerceIn(0f, 1.05f)) * focusScale).coerceAtLeast(0.01f)
                 scaleX = scale
                 scaleY = scale
                 alpha = mountProgress.coerceIn(0f, 1f)
             }
-            .border(borderWidth, resolvedBorder, windowShape)
+            .then(
+                if (safeBorderWidth > 0.dp) {
+                    Modifier.border(safeBorderWidth, resolvedBorder, windowShape)
+                } else {
+                    Modifier
+                },
+            )
             // Focus window on any touch down without consuming the event or stealing taps from X / content
             .pointerInput(window.id, isFocused) {
                 if (isFocused) return@pointerInput
@@ -364,12 +380,17 @@ fun FloatingWindowFrame(
                                     }
                                 },
                                 onDragEnd = {
-                                    if (canvasWidthPx > 0f && canvasHeightPx > 0f) {
-                                        val dw = resizeDwPx / canvasWidthPx
-                                        val dh = resizeDhPx / canvasHeightPx
+                                    if (safeCanvasW > 1f && safeCanvasH > 1f) {
+                                        val dw = (resizeDwPx / safeCanvasW).takeIf { it.isFinite() } ?: 0f
+                                        val dh = (resizeDhPx / safeCanvasH).takeIf { it.isFinite() } ?: 0f
                                         resizeDwPx = 0f
                                         resizeDhPx = 0f
-                                        onResizeByFraction(dw, dh)
+                                        if (dw != 0f || dh != 0f) {
+                                            onResizeByFraction(dw, dh)
+                                        }
+                                    } else {
+                                        resizeDwPx = 0f
+                                        resizeDhPx = 0f
                                     }
                                 },
                                 onDragCancel = {

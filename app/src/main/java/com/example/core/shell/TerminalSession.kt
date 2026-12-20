@@ -527,6 +527,26 @@ class TerminalSession(
         addLine(text, LineKind.SYSTEM)
     }
 
+    @Volatile
+    private var lastCols: Int = 80
+
+    @Volatile
+    private var lastRows: Int = 24
+
+    /**
+     * Guards terminal resize against <= 0 dimensions and closed/dead sessions.
+     * Minimum size is clamped to 1x1.
+     */
+    fun resize(cols: Int, rows: Int) {
+        val proc = process ?: return
+        if (!_state.value.isRunning || !proc.isProcessAlive()) return
+        val safeCols = cols.coerceAtLeast(1)
+        val safeRows = rows.coerceAtLeast(1)
+        if (safeCols == lastCols && safeRows == lastRows) return
+        lastCols = safeCols
+        lastRows = safeRows
+    }
+
     fun restoreTranscript(transcript: String, restoredCwd: String? = null) {
         if (!restoredCwd.isNullOrBlank()) {
             _state.update { it.copy(cwd = restoredCwd) }
