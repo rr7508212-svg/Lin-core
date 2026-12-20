@@ -1098,6 +1098,7 @@ fun DesktopShell(
                                     onStopUnmount = viewModel::stopAndUnmountChroot,
                                     onOpenWebUrl = viewModel::openWebUrlInFirefox,
                                     onOpenWinApps = { viewModel.openApp(DesktopAppType.WIN_APPS) },
+                                    customProotPath = preferences.customProotPath,
                                 )
                             }
                             DesktopAppType.WIN_APPS -> WinAppsScreen(

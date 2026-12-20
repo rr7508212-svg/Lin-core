@@ -70,10 +70,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.CircularProgressIndicator
+import kotlinx.coroutines.launch
 import com.example.core.distro.DistroCatalog
 import com.example.core.distro.DistroInstallState
 import com.example.core.distro.DistroTemplate
 import com.example.core.kernel.KernelSnapshot
+import com.example.core.kernel.ProotVerificationReport
+import com.example.core.kernel.ProotVerifier
 import com.example.core.kernel.formatBytes
 import com.example.core.shell.ShellMode
 import com.example.data.local.DistroEntity
@@ -100,10 +108,14 @@ fun DistrosScreen(
     onStopUnmount: (DistroEntity) -> Unit = {},
     onOpenWebUrl: (String) -> Unit = {},
     onOpenWinApps: () -> Unit = {},
+    customProotPath: String = "",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pendingDelete by remember { mutableStateOf<DistroEntity?>(null) }
+    var isVerifyingProot by remember { mutableStateOf(false) }
+    var prootReport by remember { mutableStateOf<ProotVerificationReport?>(null) }
 
     val archivePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -152,7 +164,22 @@ fun DistrosScreen(
 
         // Execution Layer Status Card (Honest, Zero-Mock)
         item {
-            ExecutionModeCard(snapshot = snapshot)
+            ExecutionModeCard(
+                snapshot = snapshot,
+                isVerifyingProot = isVerifyingProot,
+                onVerifyProot = {
+                    if (!isVerifyingProot) {
+                        isVerifyingProot = true
+                        scope.launch {
+                            try {
+                                prootReport = ProotVerifier.verify(context, customProotPath)
+                            } finally {
+                                isVerifyingProot = false
+                            }
+                        }
+                    }
+                },
+            )
         }
 
         // Practical workarounds for unrooted phones
@@ -329,10 +356,92 @@ fun DistrosScreen(
             },
         )
     }
+
+    prootReport?.let { report ->
+        val summaryText = remember(report) {
+            buildString {
+                appendLine("PRoot Verification: ${if (report.passed) "PASSED" else "FAILED"}")
+                appendLine("nativeLibraryDir: ${report.nativeLibraryDir}")
+                appendLine(
+                    "libproot-loader.so: " + if (report.loaderExists) {
+                        "EXISTS (${formatBytes(report.loaderSizeBytes)}) at ${report.loaderPath}"
+                    } else {
+                        "MISSING at ${report.loaderPath}"
+                    },
+                )
+                report.checks.forEach { check ->
+                    appendLine()
+                    appendLine("[${check.label}] ${if (check.passed) "PASS" else "FAIL"}")
+                    appendLine("  Path: ${check.path}")
+                    appendLine(
+                        "  Exists: ${if (check.exists) "YES (${formatBytes(check.sizeBytes)}, executable=${check.canExecute})" else "NO"}",
+                    )
+                    appendLine(
+                        "  ELF magic: ${if (check.hasElfMagic) "YES (${check.headerHex})" else "NO (${check.headerHex})"}",
+                    )
+                    if (check.versionAttempted) {
+                        appendLine("  --version exit code: ${check.exitCode ?: "none"}")
+                        if (check.stdout.isNotBlank()) appendLine("  stdout:\n${check.stdout}")
+                        if (check.stderr.isNotBlank()) appendLine("  stderr:\n${check.stderr}")
+                    } else {
+                        appendLine("  --version: not run")
+                    }
+                    if (!check.error.isNullOrBlank()) {
+                        appendLine("  Error: ${check.error}")
+                    }
+                }
+            }.trimEnd()
+        }
+        AlertDialog(
+            onDismissRequest = { prootReport = null },
+            title = {
+                Text(
+                    text = if (report.passed) "PRoot Verification Passed" else "PRoot Verification Failed",
+                    color = if (report.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = summaryText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("PRoot Verification", summaryText))
+                        onToast("Copied PRoot verification report")
+                    },
+                ) {
+                    Text("Copy")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { prootReport = null }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun ExecutionModeCard(snapshot: KernelSnapshot) {
+private fun ExecutionModeCard(
+    snapshot: KernelSnapshot,
+    isVerifyingProot: Boolean,
+    onVerifyProot: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         shape = MaterialTheme.shapes.large,
@@ -372,6 +481,30 @@ private fun ExecutionModeCard(snapshot: KernelSnapshot) {
                 detail = if (snapshot.isProotAvailable) "Detected local binary at ${snapshot.prootPath}."
                 else "Optional unrooted rootfs launcher. Configure a local binary path in Settings.",
             )
+            OutlinedButton(
+                onClick = onVerifyProot,
+                enabled = !isVerifyingProot,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("verify_proot_button"),
+            ) {
+                if (isVerifyingProot) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Verifying PRoot…")
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Security,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Verify PRoot")
+                }
+            }
         }
     }
 }
